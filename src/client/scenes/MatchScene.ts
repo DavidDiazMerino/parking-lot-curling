@@ -1,0 +1,163 @@
+import * as Phaser from 'phaser';
+import { getSession } from '../state';
+import { isLocalMode } from '../net';
+import { getTeam, getTrack } from '../../shared/game';
+import { COLORS, VIEW_H, VIEW_W, bodyStyle, fmtAvg, makeButton, makePanel, titleStyle } from '../ui';
+
+export class MatchScene extends Phaser.Scene {
+  constructor() {
+    super('Match');
+  }
+
+  create() {
+    const { init } = getSession();
+    const cam = this.cameras.main;
+    cam.setBackgroundColor(COLORS.asphalt);
+    this.drawBackdrop();
+
+    const teamA = getTeam(init.bracket.today.teamAId);
+    const teamB = getTeam(init.bracket.today.teamBId);
+    const played = Boolean(init.yourShot);
+
+    this.add.text(VIEW_W / 2, 48, '🛒 PARKING LOT CURLING', titleStyle(26)).setOrigin(0.5);
+    this.add
+      .text(
+        VIEW_W / 2,
+        84,
+        `The world's dumbest precision sport${isLocalMode() ? ' • exhibition mode' : ''}`,
+        bodyStyle(14, COLORS.textDim)
+      )
+      .setOrigin(0.5);
+
+    this.add
+      .text(
+        VIEW_W / 2,
+        126,
+        `SEASON ${init.bracket.season + 1} • ${init.bracket.today.label.toUpperCase()}`,
+        { ...titleStyle(17), color: COLORS.accent }
+      )
+      .setOrigin(0.5);
+
+    // ── Match card ──────────────────────────────────────────────
+    makePanel(this, VIEW_W / 2, 240, VIEW_W - 40, 170);
+    this.add.text(VIEW_W / 2 - 110, 210, teamA.flag, { fontSize: '58px' }).setOrigin(0.5);
+    this.add.text(VIEW_W / 2 + 110, 210, teamB.flag, { fontSize: '58px' }).setOrigin(0.5);
+    this.add.text(VIEW_W / 2, 210, 'VS', titleStyle(30)).setOrigin(0.5);
+    this.add.text(VIEW_W / 2 - 110, 258, teamA.name, titleStyle(17)).setOrigin(0.5);
+    this.add.text(VIEW_W / 2 + 110, 258, teamB.name, titleStyle(17)).setOrigin(0.5);
+    this.add
+      .text(
+        VIEW_W / 2 - 110,
+        288,
+        `avg ${fmtAvg(init.teamTotals.a.average)} • ${init.teamTotals.a.shots} shots`,
+        bodyStyle(13, COLORS.textDim)
+      )
+      .setOrigin(0.5);
+    this.add
+      .text(
+        VIEW_W / 2 + 110,
+        288,
+        `avg ${fmtAvg(init.teamTotals.b.average)} • ${init.teamTotals.b.shots} shots`,
+        bodyStyle(13, COLORS.textDim)
+      )
+      .setOrigin(0.5);
+
+    // ── Track card ──────────────────────────────────────────────
+    const track = getTrack(init.trackId);
+    makePanel(this, VIEW_W / 2, 392, VIEW_W - 40, 108);
+    this.add.text(VIEW_W / 2, 366, `TODAY'S TRACK: ${track.name.toUpperCase()}`, titleStyle(15)).setOrigin(0.5);
+    this.add.text(VIEW_W / 2, 394, track.tagline, bodyStyle(13, COLORS.textDim)).setOrigin(0.5);
+    this.add
+      .text(
+        VIEW_W / 2,
+        424,
+        init.activeModifier
+          ? `${init.activeModifier.emoji} Community modifier: ${init.activeModifier.name}`
+          : '🗳️ No community modifier today. Vote after your shot!',
+        bodyStyle(13, init.activeModifier ? COLORS.accent : COLORS.textDim)
+      )
+      .setOrigin(0.5);
+
+    // ── Actions ─────────────────────────────────────────────────
+    if (!played) {
+      this.add.text(VIEW_W / 2, 486, 'PICK YOUR SIDE — ONE SHOT PER DAY', titleStyle(16)).setOrigin(0.5);
+      makeButton(this, VIEW_W / 2 - 105, 560, 190, 78, `Shoot for\n${teamA.flag} ${teamA.name}`, () =>
+        this.startShot(teamA.id)
+      );
+      makeButton(this, VIEW_W / 2 + 105, 560, 190, 78, `Shoot for\n${teamB.flag} ${teamB.name}`, () =>
+        this.startShot(teamB.id)
+      );
+    } else {
+      const shot = init.yourShot!;
+      const team = getTeam(shot.teamId);
+      makePanel(this, VIEW_W / 2, 540, VIEW_W - 40, 96);
+      this.add
+        .text(
+          VIEW_W / 2,
+          520,
+          `You already shot for ${team.flag} ${team.name} today:`,
+          bodyStyle(14, COLORS.textDim)
+        )
+        .setOrigin(0.5);
+      this.add
+        .text(
+          VIEW_W / 2,
+          552,
+          `${shot.result.score} pts • ${Math.round(shot.result.distanceToTarget)} cm from the target`,
+          { ...titleStyle(18), color: COLORS.accent }
+        )
+        .setOrigin(0.5);
+      makeButton(this, VIEW_W / 2, 630, 260, 54, '📺 Watch your shot again', () => {
+        const s = getSession();
+        s.chosenTeamId = shot.teamId;
+        s.lastShot = shot;
+        s.replay = true;
+        this.scene.start('Shot');
+      });
+    }
+
+    makeButton(
+      this,
+      VIEW_W / 2,
+      played ? 706 : 668,
+      260,
+      50,
+      '🏆 World Championship bracket',
+      () => this.scene.start('Bracket'),
+      { fill: 0x4a5568, textSize: 17 }
+    );
+
+    this.add
+      .text(
+        VIEW_W / 2,
+        VIEW_H - 64,
+        played
+          ? 'Come back tomorrow for the next round.\nYour nation needs you.'
+          : 'Your shot counts toward your team average.\nChoose wisely. Push stupidly.',
+        bodyStyle(14, COLORS.textDim)
+      )
+      .setOrigin(0.5);
+  }
+
+  private startShot(teamId: string) {
+    const s = getSession();
+    s.chosenTeamId = teamId;
+    s.replay = false;
+    delete s.lastShot;
+    this.scene.start('Shot');
+  }
+
+  private drawBackdrop() {
+    const g = this.add.graphics();
+    g.fillStyle(COLORS.asphaltLight, 1);
+    for (let i = 0; i < 40; i++) {
+      const x = (i * 137) % VIEW_W;
+      const y = (i * 211) % VIEW_H;
+      g.fillCircle(x, y, 1.5);
+    }
+    g.lineStyle(3, COLORS.line, 0.06);
+    for (let y = 100; y < VIEW_H; y += 160) {
+      g.lineBetween(0, y, VIEW_W, y);
+    }
+  }
+}

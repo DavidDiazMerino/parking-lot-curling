@@ -1,0 +1,468 @@
+import * as Phaser from 'phaser';
+import type { PlayerShotRecord } from '../../shared/api';
+import { LANE_LENGTH, LANE_WIDTH, getTeam, getTrack, applyModifier } from '../../shared/game';
+import type { Obstacle, ShotEvent, TrajectoryPoint } from '../../shared/game';
+import { sendShot } from '../net';
+import { getSession } from '../state';
+import { COLORS, FONT, VIEW_H, VIEW_W, bodyStyle, titleStyle } from '../ui';
+
+/** cm → screen px */
+const S = VIEW_W / LANE_WIDTH; // 0.8
+const WORLD_H = LANE_LENGTH * S; // 1600
+const PLAYBACK_SPEED = 1.2;
+
+export class ShotScene extends Phaser.Scene {
+  private cart!: Phaser.GameObjects.Image;
+  private aimArrow!: Phaser.GameObjects.Graphics;
+  private hud!: Phaser.GameObjects.Container;
+  private hudHint!: Phaser.GameObjects.Text;
+  private hudReadout!: Phaser.GameObjects.Text;
+  private powerFill!: Phaser.GameObjects.Rectangle;
+
+  private aiming = false;
+  private aimStart = new Phaser.Math.Vector2();
+  private angleDeg = 0;
+  private power = 0;
+  private locked = false;
+
+  private playing = false;
+  private playbackStart = 0;
+  private trajectory: TrajectoryPoint[] = [];
+  private trajIdx = 0;
+  private eventQueue: ShotEvent[] = [];
+  private floatCount = 0;
+
+  constructor() {
+    super('Shot');
+  }
+
+  create() {
+    const { init, replay, lastShot } = getSession();
+    this.aiming = false;
+    this.locked = false;
+    this.playing = false;
+    this.trajIdx = 0;
+    this.floatCount = 0;
+
+    const cam = this.cameras.main;
+    cam.setBackgroundColor(COLORS.asphalt);
+    cam.setBounds(0, 0, VIEW_W, WORLD_H);
+    cam.setZoom(1);
+    cam.scrollY = WORLD_H - VIEW_H;
+
+    const track = applyModifier(getTrack(init.trackId), init.activeModifier);
+    this.drawLane(track.obstacles, track.target);
+
+    const launch = this.cmToPx(LANE_WIDTH / 2, LANE_LENGTH - 120);
+    this.cart = this.add.image(launch.x, launch.y, 'cart').setDepth(10);
+    this.aimArrow = this.add.graphics().setDepth(9);
+
+    this.buildHud();
+
+    if (replay && lastShot) {
+      this.locked = true;
+      this.hudHint.setText('REPLAY — your shot of the day');
+      this.time.delayedCall(700, () => this.animate(lastShot));
+    } else {
+      this.enableAiming();
+    }
+  }
+
+  // ── Aiming ─────────────────────────────────────────────────────
+
+  private enableAiming() {
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.locked) return;
+      this.aiming = true;
+      this.aimStart.set(p.x, p.y);
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!this.aiming || this.locked) return;
+      this.updateAim(p);
+    });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (!this.aiming || this.locked) return;
+      this.aiming = false;
+      this.updateAim(p);
+      if (this.power >= 5) {
+        void this.fire();
+      } else {
+        this.aimArrow.clear();
+        this.setReadout(0, 0);
+      }
+    });
+  }
+
+  private updateAim(p: Phaser.Input.Pointer) {
+    // Pull-back slingshot: drag anywhere, vector from current pointer back to start.
+    const pull = new Phaser.Math.Vector2(this.aimStart.x - p.x, this.aimStart.y - p.y);
+    const len = pull.length();
+    this.power = Phaser.Math.Clamp((len - 12) / 2.6, 0, 100);
+    if (len > 4) {
+      const deg = Phaser.Math.RadToDeg(Math.atan2(pull.x, -pull.y));
+      this.angleDeg = Phaser.Math.Clamp(deg, -45, 45);
+    }
+    this.setReadout(this.angleDeg, this.power);
+    this.drawAimArrow();
+  }
+
+  private drawAimArrow() {
+    const g = this.aimArrow;
+    g.clear();
+    if (this.power < 3) return;
+    const rad = Phaser.Math.DegToRad(this.angleDeg);
+    const dir = new Phaser.Math.Vector2(Math.sin(rad), -Math.cos(rad));
+    const from = new Phaser.Math.Vector2(this.cart.x, this.cart.y - 40);
+    const len = 50 + this.power * 2.4;
+    const to = from.clone().add(dir.clone().scale(len));
+    const color = Phaser.Display.Color.Interpolate.ColorWithColor(
+      Phaser.Display.Color.ValueToColor(0x7bd88f),
+      Phaser.Display.Color.ValueToColor(0xff6b5e),
+      100,
+      this.power
+    );
+    const c = Phaser.Display.Color.GetColor(color.r, color.g, color.b);
+
+    g.lineStyle(5, c, 0.9);
+    const dashes = Math.floor(len / 18);
+    for (let i = 0; i < dashes; i++) {
+      const a = from.clone().add(dir.clone().scale(i * 18));
+      const b = from.clone().add(dir.clone().scale(i * 18 + 10));
+      g.lineBetween(a.x, a.y, b.x, b.y);
+    }
+    // arrowhead
+    const left = dir.clone().rotate(Phaser.Math.DegToRad(150)).scale(16);
+    const right = dir.clone().rotate(Phaser.Math.DegToRad(-150)).scale(16);
+    g.lineStyle(5, c, 1);
+    g.lineBetween(to.x, to.y, to.x + left.x, to.y + left.y);
+    g.lineBetween(to.x, to.y, to.x + right.x, to.y + right.y);
+
+    this.cart.setRotation(rad);
+  }
+
+  private async fire() {
+    this.locked = true;
+    this.aimArrow.clear();
+    this.hudHint.setText('The stadium falls silent…');
+
+    const session = getSession();
+    const teamId = session.chosenTeamId ?? session.init.bracket.today.teamAId;
+    try {
+      const res = await sendShot(
+        { angleDeg: Math.round(this.angleDeg * 10) / 10, power: Math.round(this.power), teamId },
+        session.init
+      );
+      session.lastShot = res.shot;
+      session.teamTotals = res.teamTotals;
+      session.leaderboard = res.leaderboard;
+      session.replay = res.alreadyPlayed;
+      if (res.alreadyPlayed) {
+        this.hudHint.setText('You had already shot today — replaying it.');
+      }
+      this.animate(res.shot);
+    } catch {
+      this.hudHint.setText('The referee lost the ball. Try reopening the post.');
+      this.locked = false;
+    }
+  }
+
+  // ── Playback ───────────────────────────────────────────────────
+
+  private animate(shot: PlayerShotRecord) {
+    this.trajectory = shot.result.trajectory;
+    this.eventQueue = [...shot.result.events].sort((a, b) => a.t - b.t);
+    this.trajIdx = 0;
+    this.playbackStart = this.time.now;
+    this.playing = true;
+    this.hudReadout.setText(`angle ${shot.angleDeg > 0 ? '+' : ''}${Math.round(shot.angleDeg)}°  power ${Math.round(shot.power)}%`);
+    this.powerFill.width = (Math.round(shot.power) / 100) * 156;
+    this.cameras.main.startFollow(this.cart, true, 0.12, 0.12);
+  }
+
+  override update() {
+    if (!this.playing || this.trajectory.length < 2) return;
+    const elapsed = ((this.time.now - this.playbackStart) / 1000) * PLAYBACK_SPEED;
+
+    while (
+      this.trajIdx < this.trajectory.length - 2 &&
+      (this.trajectory[this.trajIdx + 1]?.t ?? Infinity) < elapsed
+    ) {
+      this.trajIdx++;
+    }
+    const a = this.trajectory[this.trajIdx]!;
+    const b = this.trajectory[Math.min(this.trajIdx + 1, this.trajectory.length - 1)]!;
+    const span = Math.max(1e-4, b.t - a.t);
+    const f = Phaser.Math.Clamp((elapsed - a.t) / span, 0, 1);
+
+    const pos = this.cmToPx(
+      Phaser.Math.Linear(a.x, b.x, f),
+      Phaser.Math.Linear(a.y, b.y, f)
+    );
+    this.cart.setPosition(pos.x, pos.y);
+    const heading = Phaser.Math.Angle.RotateTo(
+      this.cart.rotation,
+      Phaser.Math.DegToRad(Phaser.Math.Linear(a.heading, b.heading, f)),
+      0.2
+    );
+    this.cart.setRotation(heading);
+
+    while (this.eventQueue.length > 0 && (this.eventQueue[0]?.t ?? Infinity) <= elapsed) {
+      const ev = this.eventQueue.shift()!;
+      if (ev.kind !== 'stop') this.showEvent(ev);
+    }
+
+    const last = this.trajectory[this.trajectory.length - 1]!;
+    if (elapsed >= last.t + 0.15) {
+      this.playing = false;
+      const final = this.cmToPx(last.x, last.y);
+      this.cart.setPosition(final.x, final.y);
+      this.finish();
+    }
+  }
+
+  private showEvent(ev: ShotEvent) {
+    const at = this.cmToPx(ev.at.x, ev.at.y);
+    this.floatCount++;
+    const offset = this.floatCount % 2 === 0 ? 60 : -60;
+    const txt = this.add
+      .text(Phaser.Math.Clamp(at.x + offset, 110, VIEW_W - 110), at.y - 30, ev.text, {
+        fontFamily: FONT,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: ev.kind === 'chaos' ? COLORS.accent : '#ffffff',
+        align: 'center',
+        wordWrap: { width: 200 },
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(20);
+    this.tweens.add({
+      targets: txt,
+      y: at.y - 95,
+      alpha: 0,
+      duration: 1600,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    });
+    if (ev.kind === 'wall' || ev.kind === 'obstacle') {
+      this.cameras.main.shake(120, 0.004);
+    }
+  }
+
+  private finish() {
+    const { init, lastShot } = getSession();
+    const shot = lastShot!;
+    const cam = this.cameras.main;
+    cam.stopFollow();
+
+    const target = this.cmToPx(init.track.target.x, init.track.target.y);
+    const final = this.cmToPx(shot.result.finalX, shot.result.finalY);
+
+    // Distance line
+    const g = this.add.graphics().setDepth(15);
+    g.lineStyle(3, 0xffffff, 0.85);
+    const dir = new Phaser.Math.Vector2(target.x - final.x, target.y - final.y);
+    const dist = dir.length();
+    if (dist > 2) {
+      dir.normalize();
+      for (let d = 0; d < dist; d += 14) {
+        const p1 = new Phaser.Math.Vector2(final.x, final.y).add(dir.clone().scale(d));
+        const p2 = new Phaser.Math.Vector2(final.x, final.y).add(
+          dir.clone().scale(Math.min(d + 7, dist))
+        );
+        g.lineBetween(p1.x, p1.y, p2.x, p2.y);
+      }
+    }
+    const mid = new Phaser.Math.Vector2((final.x + target.x) / 2, (final.y + target.y) / 2);
+    this.add
+      .text(mid.x, mid.y - 24, `${Math.round(shot.result.distanceToTarget)} cm`, {
+        fontFamily: FONT,
+        fontSize: '22px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 5,
+      })
+      .setOrigin(0.5)
+      .setDepth(20);
+
+    const zoom = Phaser.Math.Clamp(VIEW_H / (dist + 420), 1, 2);
+    cam.pan(mid.x, mid.y, 700, 'Cubic.easeInOut');
+    cam.zoomTo(zoom, 700, 'Cubic.easeInOut');
+    this.hud.setVisible(false);
+
+    this.time.delayedCall(1400, () => {
+      this.scene.launch('Result');
+    });
+  }
+
+  // ── Drawing ────────────────────────────────────────────────────
+
+  private cmToPx(x: number, y: number): Phaser.Math.Vector2 {
+    return new Phaser.Math.Vector2(x * S, y * S);
+  }
+
+  private drawLane(obstacles: Obstacle[], target: { x: number; y: number; radius: number }) {
+    const g = this.add.graphics().setDepth(0);
+
+    // Asphalt with speckle
+    g.fillStyle(COLORS.asphalt, 1);
+    g.fillRect(0, 0, VIEW_W, WORLD_H);
+    g.fillStyle(COLORS.asphaltLight, 1);
+    for (let i = 0; i < 260; i++) {
+      const x = (i * 197 + 43) % VIEW_W;
+      const y = (i * 331 + 91) % WORLD_H;
+      g.fillCircle(x, y, 1.6);
+    }
+
+    // Parking stall lines on both sides
+    g.lineStyle(4, COLORS.line, 0.22);
+    for (let y = 80; y < WORLD_H - 200; y += 110) {
+      g.lineBetween(16, y, 90, y);
+      g.lineBetween(VIEW_W - 90, y, VIEW_W - 16, y);
+    }
+
+    // Faint centre guide
+    g.lineStyle(3, COLORS.line, 0.08);
+    for (let y = 40; y < WORLD_H; y += 44) {
+      g.lineBetween(VIEW_W / 2, y, VIEW_W / 2, y + 20);
+    }
+
+    // Curbs
+    for (let y = 0; y < WORLD_H; y += 44) {
+      const red = Math.floor(y / 44) % 2 === 0;
+      g.fillStyle(red ? COLORS.curb : COLORS.curbAlt, 1);
+      g.fillRect(0, y, 13, 44);
+      g.fillRect(VIEW_W - 13, y, 13, 44);
+    }
+
+    // Start line
+    const startY = (LANE_LENGTH - 60) * S;
+    g.lineStyle(4, COLORS.line, 0.7);
+    g.lineBetween(20, startY, VIEW_W - 20, startY);
+
+    // The house (target rings)
+    const t = this.cmToPx(target.x, target.y);
+    const r = target.radius * S;
+    g.fillStyle(COLORS.ringBlue, 0.9);
+    g.fillCircle(t.x, t.y, r);
+    g.fillStyle(COLORS.ringWhite, 0.95);
+    g.fillCircle(t.x, t.y, r * 0.66);
+    g.fillStyle(COLORS.ringRed, 0.95);
+    g.fillCircle(t.x, t.y, r * 0.33);
+    g.fillStyle(COLORS.ringWhite, 1);
+    g.fillCircle(t.x, t.y, 5);
+    g.lineStyle(2, COLORS.line, 0.5);
+    g.strokeCircle(t.x, t.y, r);
+
+    // Obstacles
+    for (const ob of obstacles) {
+      const p = this.cmToPx(ob.x, ob.y);
+      const rr = ob.radius * S;
+      if (ob.kind === 'puddle') {
+        g.fillStyle(0x24405e, 0.6);
+        g.fillEllipse(p.x, p.y, rr * 2, rr * 1.4);
+        g.lineStyle(2, 0x3f6ea5, 0.5);
+        g.strokeEllipse(p.x, p.y, rr * 2, rr * 1.4);
+        this.obstacleEmoji(p, '💦');
+      } else if (ob.kind === 'ice') {
+        g.fillStyle(0xcfe8ff, 0.28);
+        g.fillCircle(p.x, p.y, rr);
+        g.lineStyle(2, 0xffffff, 0.35);
+        g.strokeCircle(p.x, p.y, rr);
+        this.obstacleEmoji(p, '❄️');
+      } else if (ob.kind === 'bump') {
+        g.fillStyle(0x453a30, 0.85);
+        g.fillCircle(p.x, p.y, rr);
+        g.lineStyle(3, 0x5f5142, 0.9);
+        g.strokeCircle(p.x, p.y, rr * 0.6);
+        this.obstacleEmoji(p, '⚠️');
+      } else if (ob.kind === 'magnet') {
+        g.fillStyle(0xf2c14e, 0.9);
+        g.fillRoundedRect(p.x - 30, p.y - 24, 60, 48, 8);
+        this.add
+          .text(p.x, p.y, '3×2', {
+            fontFamily: FONT,
+            fontSize: '20px',
+            fontStyle: 'bold',
+            color: '#b0392a',
+          })
+          .setOrigin(0.5)
+          .setDepth(2);
+        g.lineStyle(2, 0xffe9b0, 0.6);
+        g.strokeCircle(p.x, p.y, rr);
+      } else if (ob.kind === 'cone') {
+        g.fillStyle(0xff7f2a, 1);
+        g.fillTriangle(p.x, p.y - rr, p.x - rr * 0.8, p.y + rr * 0.7, p.x + rr * 0.8, p.y + rr * 0.7);
+        g.fillStyle(0xffffff, 0.9);
+        g.fillRect(p.x - rr * 0.45, p.y - rr * 0.15, rr * 0.9, rr * 0.28);
+      }
+      // Obstacle label
+      this.add
+        .text(p.x, p.y + rr + 14, ob.label, {
+          fontFamily: FONT,
+          fontSize: '11px',
+          color: COLORS.textDim,
+        })
+        .setOrigin(0.5)
+        .setDepth(2);
+    }
+  }
+
+  private obstacleEmoji(p: Phaser.Math.Vector2, emoji: string) {
+    this.add.text(p.x, p.y, emoji, { fontSize: '24px' }).setOrigin(0.5).setDepth(2);
+  }
+
+  private buildHud() {
+    const { init } = getSession();
+    const teamA = getTeam(init.bracket.today.teamAId);
+    const teamB = getTeam(init.bracket.today.teamBId);
+    const you = getTeam(getSession().chosenTeamId ?? teamA.id);
+    const track = getTrack(init.trackId);
+
+    const top = this.add.rectangle(VIEW_W / 2, 44, VIEW_W, 88, COLORS.panel, 0.92);
+    const l1 = this.add
+      .text(
+        VIEW_W / 2,
+        26,
+        `${init.bracket.today.label}: ${teamA.flag} ${teamA.name} vs ${teamB.flag} ${teamB.name}`,
+        titleStyle(15)
+      )
+      .setOrigin(0.5);
+    const l2 = this.add
+      .text(
+        VIEW_W / 2,
+        52,
+        `You shoot for ${you.flag} ${you.name} • ${track.name}` +
+          (init.activeModifier ? ` • ${init.activeModifier.emoji} ${init.activeModifier.name}` : ''),
+        bodyStyle(12, COLORS.textDim)
+      )
+      .setOrigin(0.5);
+
+    // Readout + power bar live just under the header so they never cover the cart.
+    this.hudReadout = this.add
+      .text(VIEW_W / 2 - 60, 106, 'angle 0°  power 0%', bodyStyle(14, COLORS.textMain))
+      .setOrigin(0.5);
+    const barBg = this.add
+      .rectangle(VIEW_W / 2 + 110, 106, 160, 16, 0x000000, 0.5)
+      .setStrokeStyle(2, COLORS.panelLine);
+    this.powerFill = this.add
+      .rectangle(VIEW_W / 2 + 110 - 78, 106, 0, 10, 0xffa62b, 1)
+      .setOrigin(0, 0.5);
+    this.hudHint = this.add
+      .text(VIEW_W / 2, VIEW_H - 28, 'Hold & drag back to aim. Release to launch. 🛒', bodyStyle(15))
+      .setOrigin(0.5);
+
+    this.hud = this.add.container(0, 0, [top, l1, l2, barBg, this.powerFill, this.hudReadout, this.hudHint]);
+    this.hud.setScrollFactor(0).setDepth(30);
+  }
+
+  private setReadout(angle: number, power: number) {
+    this.hudReadout.setText(
+      `angle ${angle > 0 ? '+' : ''}${Math.round(angle)}°  power ${Math.round(power)}%`
+    );
+    this.powerFill.width = (power / 100) * 156;
+    this.powerFill.fillColor = power > 75 ? 0xff6b5e : power > 40 ? 0xffa62b : 0x7bd88f;
+  }
+}

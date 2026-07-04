@@ -1,0 +1,200 @@
+/**
+ * API client with a fixture fallback: if the Devvit server is unreachable
+ * (local development, demo recording, Reddit hiccups) the game keeps working
+ * with locally simulated data. Demo-first, per project principles.
+ */
+import type {
+  InitResponse,
+  LeaderboardEntry,
+  PlayerShotRecord,
+  ShotRequest,
+  ShotResponse,
+  TeamTotals,
+  VoteRequest,
+  VoteResponse,
+} from '../shared/api';
+import {
+  MODIFIERS,
+  TEAMS,
+  createRng,
+  getAbsoluteDay,
+  getBracket,
+  getCart,
+  getTeam,
+  getTrackForDay,
+  narrateShot,
+  simulateShot,
+} from '../shared/game';
+
+let localMode = false;
+export const isLocalMode = (): boolean => localMode;
+
+const LOCAL_USERNAME = 'you';
+
+const fixtureLeaderboard = (absDay: number, teamA: string, teamB: string): LeaderboardEntry[] => {
+  const rng = createRng(`fixture-lb-${absDay}`);
+  const names = [
+    'cart_whisperer',
+    'FrictionDenier',
+    'melon_loyalist',
+    'aisle7veteran',
+    'CurbKisser2000',
+    'wheel_truther',
+    'yogurt_hazard',
+    'trolley_ultra',
+  ];
+  return names
+    .map((n) => ({
+      username: n,
+      teamId: rng.chance(0.5) ? teamA : teamB,
+      score: 350 + rng.int(800),
+    }))
+    .sort((a, b) => b.score - a.score);
+};
+
+const fixtureTotals = (absDay: number, teamId: string, salt: string): TeamTotals => {
+  const rng = createRng(`fixture-totals-${absDay}-${teamId}-${salt}`);
+  const shots = 8 + rng.int(40);
+  const average = 400 + rng.int(450);
+  return { teamId, shots, average, totalScore: shots * average };
+};
+
+const localInit = (): InitResponse => {
+  const absDay = getAbsoluteDay(Date.now());
+  const bracket = getBracket(absDay);
+  const baseTrack = getTrackForDay(absDay);
+  const stored = loadLocalShot(absDay);
+  return {
+    type: 'init',
+    postId: 'local',
+    username: LOCAL_USERNAME,
+    absoluteDay: absDay,
+    track: baseTrack,
+    trackId: baseTrack.id,
+    bracket,
+    teams: TEAMS,
+    teamTotals: {
+      a: fixtureTotals(absDay, bracket.today.teamAId, 'a'),
+      b: fixtureTotals(absDay, bracket.today.teamBId, 'b'),
+    },
+    leaderboard: fixtureLeaderboard(absDay, bracket.today.teamAId, bracket.today.teamBId),
+    ...(stored ? { yourShot: stored } : {}),
+    modifiers: MODIFIERS,
+    votes: { counts: Object.fromEntries(MODIFIERS.map((m) => [m.id, 0])) },
+  };
+};
+
+const localShotKey = (absDay: number): string => `plc-local-shot-${absDay}`;
+
+const loadLocalShot = (absDay: number): PlayerShotRecord | undefined => {
+  try {
+    const raw = localStorage.getItem(localShotKey(absDay));
+    return raw ? (JSON.parse(raw) as PlayerShotRecord) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const localShot = (req: ShotRequest, init: InitResponse): ShotResponse => {
+  const absDay = init.absoluteDay;
+  const existing = loadLocalShot(absDay);
+  if (existing) {
+    return {
+      type: 'shot',
+      alreadyPlayed: true,
+      shot: existing,
+      teamTotals: init.teamTotals,
+      leaderboard: init.leaderboard,
+    };
+  }
+  const team = getTeam(req.teamId);
+  const seedKey = `local:${LOCAL_USERNAME}:${absDay}`;
+  const result = simulateShot(
+    {
+      angleDeg: req.angleDeg,
+      power: req.power,
+      cartId: team.cartId,
+      seedKey,
+      ...(init.activeModifier ? { modifierId: init.activeModifier.id } : {}),
+    },
+    getTrackForDay(absDay),
+    getCart(team.cartId)
+  );
+  const record: PlayerShotRecord = {
+    teamId: req.teamId,
+    angleDeg: req.angleDeg,
+    power: req.power,
+    result,
+    narrative: narrateShot(result, req.teamId, seedKey),
+  };
+  try {
+    localStorage.setItem(localShotKey(absDay), JSON.stringify(record));
+  } catch {
+    // storage unavailable — shot just won't persist across reloads
+  }
+  const totals = { ...init.teamTotals };
+  const side = req.teamId === totals.a.teamId ? 'a' : 'b';
+  const t = totals[side];
+  totals[side] = {
+    ...t,
+    shots: t.shots + 1,
+    totalScore: t.totalScore + result.score,
+    average: Math.round((t.totalScore + result.score) / (t.shots + 1)),
+  };
+  const leaderboard = [
+    ...init.leaderboard,
+    { username: LOCAL_USERNAME, teamId: req.teamId, score: result.score },
+  ]
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 10);
+  return { type: 'shot', alreadyPlayed: false, shot: record, teamTotals: totals, leaderboard };
+};
+
+const post = async <T>(url: string, body: unknown): Promise<T> => {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  const data = (await res.json()) as T & { status?: string };
+  if (data.status === 'error') throw new Error(`${url} -> error payload`);
+  return data;
+};
+
+export const fetchInit = async (): Promise<InitResponse> => {
+  try {
+    const res = await fetch('/api/init');
+    if (!res.ok) throw new Error(`init -> ${res.status}`);
+    const data = (await res.json()) as InitResponse & { status?: string };
+    if (data.type !== 'init') throw new Error('bad init payload');
+    localMode = false;
+    return data;
+  } catch {
+    localMode = true;
+    return localInit();
+  }
+};
+
+export const sendShot = async (req: ShotRequest, init: InitResponse): Promise<ShotResponse> => {
+  if (localMode) return localShot(req, init);
+  try {
+    return await post<ShotResponse>('/api/shot', req);
+  } catch {
+    localMode = true;
+    return localShot(req, init);
+  }
+};
+
+export const sendVote = async (req: VoteRequest, init: InitResponse): Promise<VoteResponse> => {
+  if (localMode) {
+    const counts = { ...init.votes.counts, [req.modifierId]: (init.votes.counts[req.modifierId] ?? 0) + 1 };
+    return { type: 'vote', votes: { counts, yourVote: req.modifierId } };
+  }
+  try {
+    return await post<VoteResponse>('/api/vote', req);
+  } catch {
+    const counts = { ...init.votes.counts, [req.modifierId]: (init.votes.counts[req.modifierId] ?? 0) + 1 };
+    return { type: 'vote', votes: { counts, yourVote: req.modifierId } };
+  }
+};

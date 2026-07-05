@@ -9,7 +9,7 @@ import type { BracketState, MatchPhase, MatchResult, ScheduledMatch, TeamDayScor
  */
 export const SEASON_LENGTH = 7;
 /** Absolute day 0 of season 0 (UTC). */
-export const TOURNAMENT_EPOCH_UTC = Date.UTC(2026, 6, 6); // 2026-07-06
+export const TOURNAMENT_EPOCH_UTC = Date.UTC(2026, 6, 4); // 2026-07-04
 
 export const getAbsoluteDay = (nowMs: number): number =>
   Math.max(0, Math.floor((nowMs - TOURNAMENT_EPOCH_UTC) / 86400000));

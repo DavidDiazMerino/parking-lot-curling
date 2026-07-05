@@ -49,4 +49,7 @@ to the next day's track for everyone.
 
 ## Credits
 
-Built on the official [Devvit Phaser template](https://github.com/reddit/devvit-template-phaser).
+- Built on the official [Devvit Phaser template](https://github.com/reddit/devvit-template-phaser).
+- Impact/UI sound effects: [Kenney — Impact Sounds](https://kenney.nl/assets/impact-sounds) (CC0).
+- Crowd cheering: ["Free Crowd Cheering Sounds" by Gregor Quendel](https://opengameart.org/content/free-crowd-cheering-sounds) (CC-BY 4.0).
+- All graphics drawn procedurally with Phaser.

@@ -16,7 +16,8 @@ export const scoreShot = (
   const bullseye = distanceToTarget <= BULLSEYE_RADIUS;
   const inHouse = distanceToTarget <= targetRadius;
 
-  let score = Math.max(0, Math.round(1000 - distanceToTarget * 5));
+  // 0 points lands around 4m out — far misses hurt, but most shots score something.
+  let score = Math.max(0, Math.round(1000 - distanceToTarget * 2.5));
   if (inHouse) score += 150;
   if (bullseye) score += 350;
 

@@ -24,7 +24,8 @@ export class MatchScene extends Phaser.Scene {
       .text(
         VIEW_W / 2,
         84,
-        `The world's dumbest precision sport${isLocalMode() ? ' • exhibition mode' : ''}`,
+        `The world's dumbest precision sport${isLocalMode() ? ' • exhibition mode' : ''}` +
+          (init.streak > 1 ? `  •  🔥 ${init.streak}-day streak` : ''),
         bodyStyle(14, COLORS.textDim)
       )
       .setOrigin(0.5);

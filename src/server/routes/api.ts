@@ -21,11 +21,13 @@ import {
   simulateShot,
 } from '../../shared/game';
 import {
+  bumpStreak,
   castVote,
   getActiveModifier,
   getBracketWithRealScores,
   getLeaderboard,
   getShotRecord,
+  getStreak,
   getTeamDayScore,
   getVotes,
   saveShot,
@@ -49,12 +51,13 @@ api.get('/init', async (c) => {
     ]);
     const baseTrack = getTrackForDay(absDay);
     const track = applyModifier(baseTrack, activeModifier);
-    const [scoreA, scoreB, leaderboard, yourShot, votes] = await Promise.all([
+    const [scoreA, scoreB, leaderboard, yourShot, votes, streak] = await Promise.all([
       getTeamDayScore(postId, absDay, bracket.today.teamAId),
       getTeamDayScore(postId, absDay, bracket.today.teamBId),
       getLeaderboard(postId, absDay),
       getShotRecord(postId, absDay, username),
       getVotes(postId, absDay, username),
+      getStreak(username, absDay),
     ]);
 
     return c.json<InitResponse>({
@@ -72,6 +75,7 @@ api.get('/init', async (c) => {
       ...(yourShot ? { yourShot } : {}),
       modifiers: MODIFIERS,
       votes,
+      streak,
     });
   } catch (error) {
     console.error(`init error for post ${postId}:`, error);
@@ -92,7 +96,7 @@ api.post('/shot', async (c) => {
     const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
     const bracket = await getBracketWithRealScores(postId, absDay);
 
-    const respond = async (shot: PlayerShotRecord, alreadyPlayed: boolean) => {
+    const respond = async (shot: PlayerShotRecord, alreadyPlayed: boolean, streak: number) => {
       const [scoreA, scoreB, leaderboard] = await Promise.all([
         getTeamDayScore(postId, absDay, bracket.today.teamAId),
         getTeamDayScore(postId, absDay, bracket.today.teamBId),
@@ -104,11 +108,12 @@ api.post('/shot', async (c) => {
         shot,
         teamTotals: { a: toTotals(scoreA), b: toTotals(scoreB) },
         leaderboard,
+        streak,
       });
     };
 
     const existing = await getShotRecord(postId, absDay, username);
-    if (existing) return respond(existing, true);
+    if (existing) return respond(existing, true, await getStreak(username, absDay));
 
     const teamId =
       body.teamId === bracket.today.teamAId || body.teamId === bracket.today.teamBId
@@ -139,7 +144,28 @@ api.post('/shot', async (c) => {
       narrative: narrateShot(result, teamId, seedKey),
     };
     await saveShot(postId, absDay, username, record);
-    return respond(record, false);
+    const streak = await bumpStreak(username, absDay);
+
+    // Every shot becomes content: the app comments the result on the post.
+    // Never let a comment failure break the shot itself.
+    if (username !== 'anonymous') {
+      try {
+        const badge = result.bullseye ? '🎯 BULLSEYE!' : result.inHouse ? '🏠 In the house!' : '';
+        await reddit.submitComment({
+          id: postId,
+          text:
+            `🛒 u/${username} shot for ${team.flag} **${team.name}**: ` +
+            `**${result.score} pts** — ${Math.round(result.distanceToTarget)} cm from dead center. ${badge}\n\n` +
+            `> ${record.narrative}` +
+            (streak > 1 ? `\n\n🔥 ${streak}-day streak!` : ''),
+          runAs: 'APP',
+        });
+      } catch (commentError) {
+        console.error('result comment failed:', commentError);
+      }
+    }
+
+    return respond(record, false, streak);
   } catch (error) {
     console.error(`shot error for post ${postId}:`, error);
     const message = error instanceof Error ? error.message : 'shot failed';

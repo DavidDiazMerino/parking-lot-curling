@@ -84,6 +84,11 @@ export const makeButton = (
   bg.on('pointerup', () => {
     if (!enabled) return;
     bg.setScale(1);
+    try {
+      if (scene.cache.audio.exists('click')) scene.sound.play('click', { volume: 0.35, detune: 200 });
+    } catch {
+      // silent button is still a button
+    }
     onClick();
   });
 

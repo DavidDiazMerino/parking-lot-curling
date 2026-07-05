@@ -7,6 +7,7 @@ export type Session = {
   lastShot?: PlayerShotRecord;
   teamTotals?: { a: TeamTotals; b: TeamTotals };
   leaderboard?: LeaderboardEntry[];
+  streak?: number;
   /** true when the shot we're showing was replayed from a previous visit */
   replay?: boolean;
 };

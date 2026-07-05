@@ -43,6 +43,8 @@ export type InitResponse = {
   yourShot?: PlayerShotRecord;
   modifiers: Modifier[];
   votes: VoteState;
+  /** Consecutive days played (0 if none or broken). */
+  streak: number;
 };
 
 export type ShotRequest = {
@@ -57,6 +59,8 @@ export type ShotResponse = {
   shot: PlayerShotRecord;
   teamTotals: { a: TeamTotals; b: TeamTotals };
   leaderboard: LeaderboardEntry[];
+  /** Consecutive days played, including today. */
+  streak: number;
 };
 
 export type VoteRequest = {

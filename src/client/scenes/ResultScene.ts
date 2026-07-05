@@ -49,12 +49,14 @@ export class ResultScene extends Phaser.Scene {
         )
         .setOrigin(0.5)
     );
+    const streak = session.streak ?? 0;
     sheet.add(
       this.add
         .text(
           VIEW_W / 2,
           108,
-          `${Math.round(shot.result.distanceToTarget)} cm from dead center`,
+          `${Math.round(shot.result.distanceToTarget)} cm from dead center` +
+            (streak > 1 ? `  •  🔥 ${streak}-day streak` : ''),
           bodyStyle(14, COLORS.textDim)
         )
         .setOrigin(0.5)

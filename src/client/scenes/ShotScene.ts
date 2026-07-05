@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import type { PlayerShotRecord } from '../../shared/api';
 import { LANE_LENGTH, LANE_WIDTH, getTeam, getTrack, applyModifier } from '../../shared/game';
 import type { Obstacle, ShotEvent, TrajectoryPoint } from '../../shared/game';
+import { eventSfx, sfx } from '../audio';
 import { sendShot } from '../net';
 import { getSession } from '../state';
 import { COLORS, FONT, VIEW_H, VIEW_W, bodyStyle, titleStyle } from '../ui';
@@ -31,6 +32,9 @@ export class ShotScene extends Phaser.Scene {
   private trajIdx = 0;
   private eventQueue: ShotEvent[] = [];
   private floatCount = 0;
+  private lastRattle = 0;
+  private lastSkid = 0;
+  private skidG!: Phaser.GameObjects.Graphics;
 
   constructor() {
     super('Shot');
@@ -54,6 +58,7 @@ export class ShotScene extends Phaser.Scene {
     this.drawLane(track.obstacles, track.target);
 
     const launch = this.cmToPx(LANE_WIDTH / 2, LANE_LENGTH - 120);
+    this.skidG = this.add.graphics().setDepth(5);
     this.cart = this.add.image(launch.x, launch.y, 'cart').setDepth(10);
     this.aimArrow = this.add.graphics().setDepth(9);
 
@@ -144,6 +149,7 @@ export class ShotScene extends Phaser.Scene {
     this.locked = true;
     this.aimArrow.clear();
     this.hudHint.setText('The stadium falls silent…');
+    sfx(this, 'launch', { volume: 0.7, detune: -200 });
 
     const session = getSession();
     const teamId = session.chosenTeamId ?? session.init.bracket.today.teamAId;
@@ -155,6 +161,7 @@ export class ShotScene extends Phaser.Scene {
       session.lastShot = res.shot;
       session.teamTotals = res.teamTotals;
       session.leaderboard = res.leaderboard;
+      session.streak = res.streak;
       session.replay = res.alreadyPlayed;
       if (res.alreadyPlayed) {
         this.hudHint.setText('You had already shot today — replaying it.');
@@ -206,6 +213,28 @@ export class ShotScene extends Phaser.Scene {
     );
     this.cart.setRotation(heading);
 
+    const speed = Phaser.Math.Linear(a.speed, b.speed, f);
+    // Wheel rattle — a shopping cart is never silent.
+    if (speed > 250 && this.time.now - this.lastRattle > 300) {
+      this.lastRattle = this.time.now;
+      this.floatCount++;
+      sfx(this, `rattle_${this.floatCount % 2}`, {
+        volume: Math.min(0.22, speed / 6000),
+        detune: -600 + (this.floatCount % 5) * 150,
+        rate: 1.3,
+      });
+    }
+    // Skid marks under the rear wheels while the cart slides.
+    if (speed > 150 && this.time.now - this.lastSkid > 40) {
+      this.lastSkid = this.time.now;
+      const sin = Math.sin(heading);
+      const cos = Math.cos(heading);
+      for (const side of [-11, 11]) {
+        this.skidG.fillStyle(0x0c0d10, 0.28);
+        this.skidG.fillCircle(pos.x + cos * side + sin * 26, pos.y + sin * side - cos * 26, 2.4);
+      }
+    }
+
     while (this.eventQueue.length > 0 && (this.eventQueue[0]?.t ?? Infinity) <= elapsed) {
       const ev = this.eventQueue.shift()!;
       if (ev.kind !== 'stop') this.showEvent(ev);
@@ -245,8 +274,39 @@ export class ShotScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => txt.destroy(),
     });
+    eventSfx(this, ev.kind, ev.text, this.floatCount);
     if (ev.kind === 'wall' || ev.kind === 'obstacle') {
       this.cameras.main.shake(120, 0.004);
+      if (ev.kind === 'wall' || ev.text.startsWith('Bounces') || ev.text.startsWith('Rattles')) {
+        this.burst(at.x, at.y, 'spark', 7, [0xffd27a, 0xffffff, 0xff9d5c]);
+      }
+      if (ev.text.startsWith('Splashes')) {
+        this.burst(at.x, at.y, 'spark', 8, [0x4a7fb5, 0x77aad6, 0x2c5f8a]);
+      }
+    }
+  }
+
+  /** Tween-based particle burst — no emitter API, no surprises. */
+  private burst(x: number, y: number, texture: string, count: number, tints: number[]) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.7;
+      const dist = 24 + Math.random() * 42;
+      const p = this.add
+        .image(x, y, texture)
+        .setDepth(18)
+        .setTint(tints[i % tints.length]!)
+        .setScale(0.6 + Math.random() * 0.7);
+      this.tweens.add({
+        targets: p,
+        x: x + Math.cos(ang) * dist,
+        y: y + Math.sin(ang) * dist,
+        alpha: 0,
+        scale: 0.1,
+        angle: Math.random() * 360,
+        duration: 380 + Math.random() * 240,
+        ease: 'Cubic.easeOut',
+        onComplete: () => p.destroy(),
+      });
     }
   }
 
@@ -291,6 +351,16 @@ export class ShotScene extends Phaser.Scene {
     cam.pan(mid.x, mid.y, 700, 'Cubic.easeInOut');
     cam.zoomTo(zoom, 700, 'Cubic.easeInOut');
     this.hud.setVisible(false);
+
+    if (shot.result.inHouse) {
+      sfx(this, 'cheer', { volume: shot.result.bullseye ? 0.9 : 0.6 });
+      if (shot.result.bullseye) sfx(this, 'bell', { volume: 0.8 });
+      this.time.delayedCall(300, () => {
+        this.burst(target.x, target.y, 'confetti', 16, [0xffa62b, 0x7bd88f, 0xd7402b, 0x2c5f8a, 0xece7da]);
+      });
+    } else {
+      sfx(this, 'hit_wood', { volume: 0.3, detune: -700, rate: 0.8 });
+    }
 
     this.time.delayedCall(1400, () => {
       this.scene.launch('Result');

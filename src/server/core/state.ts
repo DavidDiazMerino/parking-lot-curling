@@ -97,6 +97,30 @@ export const castVote = async (
   return true;
 };
 
+type StreakRecord = { lastDay: number; count: number };
+
+/** Current streak without modifying it (0 if broken). */
+export const getStreak = async (username: string, absDay: number): Promise<number> => {
+  const raw = await redis.get(`plc:streak:${username}`);
+  if (!raw) return 0;
+  const s = JSON.parse(raw) as StreakRecord;
+  return s.lastDay === absDay || s.lastDay === absDay - 1 ? s.count : 0;
+};
+
+/** Register today's play and return the updated streak. */
+export const bumpStreak = async (username: string, absDay: number): Promise<number> => {
+  const key = `plc:streak:${username}`;
+  const raw = await redis.get(key);
+  let next: StreakRecord = { lastDay: absDay, count: 1 };
+  if (raw) {
+    const s = JSON.parse(raw) as StreakRecord;
+    if (s.lastDay === absDay) next = s;
+    else if (s.lastDay === absDay - 1) next = { lastDay: absDay, count: s.count + 1 };
+  }
+  await redis.set(key, JSON.stringify(next));
+  return next.count;
+};
+
 /** Today's modifier = winner of yesterday's community vote (if any votes). */
 export const getActiveModifier = async (
   postId: string,

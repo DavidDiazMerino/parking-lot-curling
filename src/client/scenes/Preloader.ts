@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { loadSounds } from '../audio';
 import { fetchInit } from '../net';
 import { setSession } from '../state';
 import { COLORS, VIEW_H, VIEW_W, bodyStyle, titleStyle } from '../ui';
@@ -6,6 +7,14 @@ import { COLORS, VIEW_H, VIEW_W, bodyStyle, titleStyle } from '../ui';
 export class Preloader extends Phaser.Scene {
   constructor() {
     super('Preloader');
+  }
+
+  preload() {
+    loadSounds(this);
+    // A missing sound must not block the game.
+    this.load.on('loaderror', (file: { key: string }) => {
+      console.warn(`asset failed to load: ${file.key}`);
+    });
   }
 
   create() {
@@ -19,6 +28,7 @@ export class Preloader extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.makeCartTexture();
+    this.makeParticleTextures();
 
     void fetchInit()
       .then((init) => {
@@ -28,6 +38,26 @@ export class Preloader extends Phaser.Scene {
       .catch(() => {
         status.setText('The stadium is closed. Try again later.');
       });
+  }
+
+  private makeParticleTextures() {
+    const spark = this.add.graphics();
+    spark.fillStyle(0xffffff, 1);
+    spark.fillCircle(4, 4, 4);
+    spark.generateTexture('spark', 8, 8);
+    spark.destroy();
+
+    const confetti = this.add.graphics();
+    confetti.fillStyle(0xffffff, 1);
+    confetti.fillRect(0, 0, 10, 5);
+    confetti.generateTexture('confetti', 10, 5);
+    confetti.destroy();
+
+    const skid = this.add.graphics();
+    skid.fillStyle(0x000000, 1);
+    skid.fillCircle(3, 3, 3);
+    skid.generateTexture('skid', 6, 6);
+    skid.destroy();
   }
 
   /** Top-down shopping cart, drawn programmatically. Points up. */

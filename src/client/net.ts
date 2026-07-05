@@ -81,10 +81,40 @@ const localInit = (): InitResponse => {
     ...(stored ? { yourShot: stored } : {}),
     modifiers: MODIFIERS,
     votes: { counts: Object.fromEntries(MODIFIERS.map((m) => [m.id, 0])) },
+    streak: readLocalStreak(absDay),
   };
 };
 
 const localShotKey = (absDay: number): string => `plc-local-shot-${absDay}`;
+
+type LocalStreak = { lastDay: number; count: number };
+
+const readLocalStreak = (absDay: number): number => {
+  try {
+    const raw = localStorage.getItem('plc-local-streak');
+    if (!raw) return 0;
+    const s = JSON.parse(raw) as LocalStreak;
+    return s.lastDay === absDay || s.lastDay === absDay - 1 ? s.count : 0;
+  } catch {
+    return 0;
+  }
+};
+
+const bumpLocalStreak = (absDay: number): number => {
+  let next: LocalStreak = { lastDay: absDay, count: 1 };
+  try {
+    const raw = localStorage.getItem('plc-local-streak');
+    if (raw) {
+      const s = JSON.parse(raw) as LocalStreak;
+      if (s.lastDay === absDay) next = s;
+      else if (s.lastDay === absDay - 1) next = { lastDay: absDay, count: s.count + 1 };
+    }
+    localStorage.setItem('plc-local-streak', JSON.stringify(next));
+  } catch {
+    // no storage — streak just won't persist
+  }
+  return next.count;
+};
 
 const loadLocalShot = (absDay: number): PlayerShotRecord | undefined => {
   try {
@@ -105,6 +135,7 @@ const localShot = (req: ShotRequest, init: InitResponse): ShotResponse => {
       shot: existing,
       teamTotals: init.teamTotals,
       leaderboard: init.leaderboard,
+      streak: readLocalStreak(absDay),
     };
   }
   const team = getTeam(req.teamId);
@@ -147,7 +178,14 @@ const localShot = (req: ShotRequest, init: InitResponse): ShotResponse => {
   ]
     .sort((x, y) => y.score - x.score)
     .slice(0, 10);
-  return { type: 'shot', alreadyPlayed: false, shot: record, teamTotals: totals, leaderboard };
+  return {
+    type: 'shot',
+    alreadyPlayed: false,
+    shot: record,
+    teamTotals: totals,
+    leaderboard,
+    streak: bumpLocalStreak(absDay),
+  };
 };
 
 const post = async <T>(url: string, body: unknown): Promise<T> => {

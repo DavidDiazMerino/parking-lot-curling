@@ -59,10 +59,13 @@ export const makeButton = (
   height: number,
   label: string,
   onClick: () => void,
-  opts: { fill?: number; textSize?: number; textColor?: string } = {}
+  opts: { fill?: number; textSize?: number; textColor?: string; fixed?: boolean } = {}
 ): Button => {
   const fill = opts.fill ?? COLORS.sodium;
   const bg = scene.add.rectangle(0, 0, width, height, fill, 1).setStrokeStyle(3, 0x000000, 0.35);
+  // In camera-scrolled scenes a fixed (HUD) button needs scrollFactor 0 on the
+  // interactive child too — input hit-testing reads the child's own factor.
+  if (opts.fixed) bg.setScrollFactor(0);
   const txt = scene.add
     .text(0, 0, label, {
       fontFamily: FONT,

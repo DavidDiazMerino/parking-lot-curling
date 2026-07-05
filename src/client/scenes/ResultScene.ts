@@ -17,6 +17,11 @@ export class ResultScene extends Phaser.Scene {
     const team = getTeam(shot.teamId);
     const totals = session.teamTotals ?? init.teamTotals;
 
+    if (session.practice) {
+      this.createPracticeSheet(shot);
+      return;
+    }
+
     const sheetH = 512;
     const top = VIEW_H - sheetH;
 
@@ -137,6 +142,54 @@ export class ResultScene extends Phaser.Scene {
       duration: 450,
       ease: 'Cubic.easeOut',
     });
+  }
+
+  /** Compact bottom sheet for exhibition throws. */
+  private createPracticeSheet(shot: NonNullable<ReturnType<typeof getSession>['lastShot']>) {
+    const sheetH = 190;
+    const sheet = this.add.container(0, VIEW_H);
+    sheet.add(
+      this.add
+        .rectangle(VIEW_W / 2, sheetH / 2, VIEW_W, sheetH, COLORS.panel, 0.97)
+        .setStrokeStyle(2, COLORS.panelLine)
+    );
+    sheet.add(
+      this.add
+        .text(
+          VIEW_W / 2,
+          38,
+          `🏋️ PRACTICE: ${shot.result.score} pts • ${Math.round(shot.result.distanceToTarget)} cm out`,
+          titleStyle(18)
+        )
+        .setOrigin(0.5)
+    );
+    sheet.add(
+      this.add
+        .text(VIEW_W / 2, 68, "Doesn't count. Nobody saw it. Probably.", bodyStyle(13, COLORS.textDim))
+        .setOrigin(0.5)
+    );
+    const again = makeButton(this, VIEW_W / 2 - 105, 128, 190, 54, '🔁 Throw again', () => {
+      const shotScene = this.scene.get('Shot');
+      this.scene.stop();
+      shotScene.scene.restart();
+    });
+    const back = makeButton(
+      this,
+      VIEW_W / 2 + 105,
+      128,
+      190,
+      54,
+      '← Back to match',
+      () => {
+        this.scene.stop('Shot');
+        this.scene.stop();
+        this.scene.start('Match');
+      },
+      { fill: 0x4a5568, textSize: 16 }
+    );
+    sheet.add(again.container);
+    sheet.add(back.container);
+    this.tweens.add({ targets: sheet, y: VIEW_H - sheetH, duration: 380, ease: 'Cubic.easeOut' });
   }
 
   private voteLabel(

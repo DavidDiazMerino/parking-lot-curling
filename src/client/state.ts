@@ -10,6 +10,8 @@ export type Session = {
   streak?: number;
   /** true when the shot we're showing was replayed from a previous visit */
   replay?: boolean;
+  /** exhibition throws that don't count toward anything */
+  practice?: boolean;
 };
 
 let session: Session | undefined;

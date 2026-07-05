@@ -115,13 +115,31 @@ export class MatchScene extends Phaser.Scene {
           { ...titleStyle(18), color: COLORS.accent }
         )
         .setOrigin(0.5);
-      makeButton(this, VIEW_W / 2, 630, 260, 54, '📺 Watch your shot again', () => {
+      makeButton(this, VIEW_W / 2 - 105, 630, 200, 54, '📺 Watch your\nshot again', () => {
         const s = getSession();
         s.chosenTeamId = shot.teamId;
         s.lastShot = shot;
         s.replay = true;
+        s.practice = false;
         this.scene.start('Shot');
-      });
+      }, { textSize: 15 });
+      makeButton(
+        this,
+        VIEW_W / 2 + 105,
+        630,
+        200,
+        54,
+        '🏋️ Practice throws\n(they don’t count)',
+        () => {
+          const s = getSession();
+          s.chosenTeamId = shot.teamId;
+          s.replay = false;
+          s.practice = true;
+          delete s.lastShot;
+          this.scene.start('Shot');
+        },
+        { fill: 0x3a5a4d, textSize: 15, textColor: '#f4efe2' }
+      );
     }
 
     makeButton(
@@ -151,6 +169,7 @@ export class MatchScene extends Phaser.Scene {
     const s = getSession();
     s.chosenTeamId = teamId;
     s.replay = false;
+    s.practice = false;
     delete s.lastShot;
     this.scene.start('Shot');
   }

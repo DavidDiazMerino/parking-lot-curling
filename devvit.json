@@ -39,6 +39,9 @@
       }
     }
   },
+  "marketingAssets": {
+    "icon": "marketing/icon.png"
+  },
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch"

@@ -1,11 +1,19 @@
 import * as Phaser from 'phaser';
 import type { PlayerShotRecord } from '../../shared/api';
-import { LANE_LENGTH, LANE_WIDTH, getTeam, getTrack, applyModifier } from '../../shared/game';
+import {
+  LANE_LENGTH,
+  LANE_WIDTH,
+  applyModifier,
+  getCart,
+  getTeam,
+  getTrack,
+  simulateShot,
+} from '../../shared/game';
 import type { Obstacle, ShotEvent, TrajectoryPoint } from '../../shared/game';
 import { eventSfx, sfx } from '../audio';
 import { sendShot } from '../net';
 import { getSession } from '../state';
-import { COLORS, FONT, VIEW_H, VIEW_W, bodyStyle, titleStyle } from '../ui';
+import { COLORS, FONT, VIEW_H, VIEW_W, bodyStyle, makeButton, titleStyle } from '../ui';
 
 /** cm → screen px */
 const S = VIEW_W / LANE_WIDTH; // 0.8
@@ -79,8 +87,76 @@ export class ShotScene extends Phaser.Scene {
       this.hudHint.setText('REPLAY — your shot of the day');
       this.time.delayedCall(700, () => this.animate(lastShot));
     } else {
+      if (getSession().practice) {
+        this.hudHint.setText('🏋️ PRACTICE — drag back anywhere, throws don’t count');
+      }
       this.enableAiming();
+      this.maybeShowTutorial();
     }
+  }
+
+  /** First-timer overlay: three steps, one tap to dismiss. */
+  private maybeShowTutorial() {
+    try {
+      if (localStorage.getItem('plc-tut')) return;
+    } catch {
+      return;
+    }
+    this.locked = true;
+    const scrim = this.add
+      .rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x000000, 0.72)
+      .setScrollFactor(0)
+      .setDepth(40);
+    const panel = this.add
+      .rectangle(VIEW_W / 2, VIEW_H / 2 - 20, VIEW_W - 70, 320, COLORS.panel, 0.97)
+      .setStrokeStyle(2, COLORS.panelLine)
+      .setScrollFactor(0)
+      .setDepth(41);
+    const title = this.add
+      .text(VIEW_W / 2, VIEW_H / 2 - 140, '🛒 HOW TO SHOOT', titleStyle(22))
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const steps = this.add
+      .text(
+        VIEW_W / 2,
+        VIEW_H / 2 - 45,
+        '① Put your finger ANYWHERE\n\n② Drag BACK — sets angle & power\n\n③ Release to launch the cart',
+        bodyStyle(17)
+      )
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const goal = this.add
+      .text(
+        VIEW_W / 2,
+        VIEW_H / 2 + 55,
+        'Park it closest to the bullseye 🎯\nBeware: your cart has opinions.',
+        bodyStyle(14, COLORS.textDim)
+      )
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const btn = makeButton(
+      this,
+      VIEW_W / 2,
+      VIEW_H / 2 + 115,
+      180,
+      46,
+      'Got it!',
+      () => {
+        try {
+          localStorage.setItem('plc-tut', '1');
+        } catch {
+          // no storage — they'll just see it again
+        }
+        for (const o of [scrim, panel, title, steps, goal]) o.destroy();
+        btn.container.destroy();
+        this.locked = false;
+      },
+      { fixed: true }
+    );
+    btn.container.setScrollFactor(0).setDepth(42);
   }
 
   // ── Aiming ─────────────────────────────────────────────────────
@@ -180,6 +256,32 @@ export class ShotScene extends Phaser.Scene {
 
     const session = getSession();
     const teamId = session.chosenTeamId ?? session.init.bracket.today.teamAId;
+
+    if (session.practice) {
+      // Exhibition throw: pure local simulation, fresh chaos every time.
+      const team = getTeam(teamId);
+      const result = simulateShot(
+        {
+          angleDeg: Math.round(this.angleDeg * 10) / 10,
+          power: Math.round(this.power),
+          cartId: team.cartId,
+          seedKey: `practice:${Date.now()}`,
+          ...(session.init.activeModifier ? { modifierId: session.init.activeModifier.id } : {}),
+        },
+        getTrack(session.init.trackId),
+        getCart(team.cartId)
+      );
+      session.lastShot = {
+        teamId,
+        angleDeg: Math.round(this.angleDeg * 10) / 10,
+        power: Math.round(this.power),
+        result,
+        narrative: '',
+      };
+      this.animate(session.lastShot);
+      return;
+    }
+
     try {
       const res = await sendShot(
         { angleDeg: Math.round(this.angleDeg * 10) / 10, power: Math.round(this.power), teamId },
@@ -190,6 +292,14 @@ export class ShotScene extends Phaser.Scene {
       session.leaderboard = res.leaderboard;
       session.streak = res.streak;
       session.replay = res.alreadyPlayed;
+      // Keep init coherent so the match screen reflects the played state.
+      session.init = {
+        ...session.init,
+        yourShot: res.shot,
+        teamTotals: res.teamTotals,
+        leaderboard: res.leaderboard,
+        streak: res.streak,
+      };
       if (res.alreadyPlayed) {
         this.hudHint.setText('You had already shot today — replaying it.');
       }
@@ -423,7 +533,7 @@ export class ShotScene extends Phaser.Scene {
       sfx(this, 'hit_wood', { volume: 0.3, detune: -700, rate: 0.8 });
     }
 
-    this.time.delayedCall(1400, () => {
+    this.time.delayedCall(getSession().practice ? 1100 : 1400, () => {
       this.scene.launch('Result');
     });
   }

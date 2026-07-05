@@ -1,0 +1,7 @@
+Use the imagegen skill to generate ONE image with gpt-image. Attach the reference image provided with -i as the STYLE ANCHOR: match its rendering style, outline weight, shading and lighting exactly. Then copy the resulting PNG to C:\proyectos\personal\mundialCarritos\tmp_imagegen\candidates\icon_candidate_01.png. Reply with the final file path only.
+
+Image prompt:
+
+A mobile game app icon, square 1024x1024, FULL-BLEED (artwork covers the entire canvas edge to edge, NO green background, NO transparency needed). A heroic cartoon supermarket shopping cart seen from a low dramatic three-quarter angle, sliding fast toward the viewer with small speed lines and tiny spark particles under its wheels, on dark night asphalt with a glowing curling target (blue/white/red concentric rings) partially visible beneath it. Warm sodium-orange stadium glow from above, cool slate-blue night background with a hint of cheering crowd silhouettes at the very top edge. The cart is the clear hero, centered, filling most of the frame.
+
+STYLE: cozy cartoon flat-shading with soft gradients, chunky rounded proportions, clean thick-ish outlines, inspired by Overcooked / Untitled Goose Game. High contrast, readable at 64x64. NO text, NO letters, NO watermark.

@@ -1,0 +1,11 @@
+Use the imagegen skill to generate ONE image with gpt-image. Attach the reference image provided with -i as the STYLE ANCHOR: match its rendering style, outline weight, shading and lighting exactly. Then copy the resulting PNG to C:\proyectos\personal\mundialCarritos\tmp_imagegen\candidates\stadium_candidate_01.png. Reply with the final file path only.
+
+Image prompt:
+
+A supermarket parking lot at night transformed into an absurd olympic stadium, portrait orientation for a mobile game title screen. Low wide-angle view down an empty parking lane: dark slate asphalt with white parking stall lines receding toward a glowing curling target (blue, white and red concentric rings) painted on the ground in the distance. Tall sodium street lamps cast warm orange light pools. On both sides, improvised stadium bleachers packed with a colorful cheering crowd of simple cartoon figures waving tiny flags. A supermarket building silhouette with a glowing "24h" sign in the far background, night sky with a few stars. Dramatic sports-broadcast atmosphere for something deeply ridiculous.
+
+Leave the CENTER-BOTTOM third of the image relatively calm and dark (empty asphalt) so UI text can sit on top.
+
+STYLE: cozy cartoon flat-shading with soft gradients, chunky rounded shapes, clean edges, inspired by Overcooked / Untitled Goose Game environments. Cool slate-blue night palette with warm sodium-orange accents. NO readable text anywhere except the small "24h" sign. NO photorealism, NO pixel art.
+
+Portrait 1024x1536 if possible, otherwise 1024x1024.

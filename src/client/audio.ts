@@ -16,6 +16,7 @@ const MANIFEST: Record<string, string> = {
   rattle_0: 'assets/sounds/rattle_0.ogg',
   rattle_1: 'assets/sounds/rattle_1.ogg',
   cheer: 'assets/sounds/cheer.mp3',
+  crowd_soft: 'assets/sounds/crowd_soft.mp3',
 };
 
 export const loadSounds = (scene: Phaser.Scene): void => {

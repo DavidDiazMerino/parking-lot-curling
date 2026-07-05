@@ -13,16 +13,16 @@
   justify-content: center;
   font-family: Verdana, Geneva, sans-serif;
   color: #f4efe2;
-  background-color: #23262e;
+  background-color: #14161c;
   background-image:
-    radial-gradient(ellipse at 50% -20%, rgba(255, 166, 43, 0.28), transparent 60%),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent 78px,
-      rgba(216, 211, 194, 0.1) 78px,
-      rgba(216, 211, 194, 0.1) 84px
-    );
+    linear-gradient(rgba(16, 18, 24, 0.45), rgba(16, 18, 24, 0.72)),
+    url('assets/img/stadium.png');
+  background-size: cover;
+  background-position: center top;
+}
+
+.content {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
 .content {

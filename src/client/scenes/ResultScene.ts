@@ -17,7 +17,7 @@ export class ResultScene extends Phaser.Scene {
     const team = getTeam(shot.teamId);
     const totals = session.teamTotals ?? init.teamTotals;
 
-    const sheetH = 470;
+    const sheetH = 512;
     const top = VIEW_H - sheetH;
 
     const scrim = this.add.rectangle(VIEW_W / 2, top / 2, VIEW_W, top, 0x000000, 0.001);
@@ -45,7 +45,7 @@ export class ResultScene extends Phaser.Scene {
           VIEW_W / 2,
           78,
           `${shot.result.score} POINTS for ${team.flag} ${team.name}`,
-          titleStyle(20)
+          { ...titleStyle(24), stroke: '#000000', strokeThickness: 4 }
         )
         .setOrigin(0.5)
     );
@@ -87,7 +87,7 @@ export class ResultScene extends Phaser.Scene {
     // Vote for tomorrow's chaos
     sheet.add(
       this.add
-        .text(VIEW_W / 2, 278, "🗳️ VOTE TOMORROW'S CHAOS", titleStyle(15))
+        .text(VIEW_W / 2, 276, "🗳️ VOTE TOMORROW'S CHAOS — SABOTAGE THE TRACK", titleStyle(14))
         .setOrigin(0.5)
     );
     const dayPick = init.absoluteDay % init.modifiers.length;
@@ -95,32 +95,25 @@ export class ResultScene extends Phaser.Scene {
       (i) => init.modifiers[(dayPick + i) % init.modifiers.length]!
     );
     const alreadyVoted = Boolean(init.votes.yourVote);
+    const VOTE_FILLS = [0x50436b, 0x3a5a4d, 0x64513a];
     const voteButtons = options.map((mod, i) => {
       const btn = makeButton(
         this,
         VIEW_W / 2,
-        318 + i * 46,
-        VIEW_W - 70,
-        40,
-        `${mod.emoji} ${mod.name}  (${init.votes.counts[mod.id] ?? 0})`,
+        322 + i * 56,
+        VIEW_W - 56,
+        50,
+        this.voteLabel(mod, init.votes.counts[mod.id] ?? 0, init.votes.yourVote === mod.id),
         () => {
           void this.castVote(mod.id, voteButtons);
         },
-        { fill: 0x39415a, textSize: 14 }
+        { fill: VOTE_FILLS[i % VOTE_FILLS.length] ?? 0x39415a, textSize: 13, textColor: '#f4efe2' }
       );
       btn.container.setData('modId', mod.id);
       if (alreadyVoted) btn.setEnabled(false);
       sheet.add(btn.container);
       return btn;
     });
-    if (alreadyVoted) {
-      const voted = init.modifiers.find((m) => m.id === init.votes.yourVote);
-      sheet.add(
-        this.add
-          .text(VIEW_W / 2, 262, `You voted: ${voted?.emoji ?? ''} ${voted?.name ?? ''}`, bodyStyle(12, COLORS.good))
-          .setOrigin(0.5)
-      );
-    }
 
     const bracketBtn = makeButton(
       this,
@@ -146,6 +139,16 @@ export class ResultScene extends Phaser.Scene {
     });
   }
 
+  private voteLabel(
+    mod: { emoji: string; name: string; description: string },
+    count: number,
+    chosen: boolean
+  ): string {
+    const desc =
+      mod.description.length > 52 ? `${mod.description.slice(0, 51)}…` : mod.description;
+    return `${mod.emoji} ${mod.name} — ${count} vote${count === 1 ? '' : 's'}${chosen ? ' ✓' : ''}\n${desc}`;
+  }
+
   private async castVote(
     modifierId: string,
     buttons: { setEnabled: (on: boolean) => void; setLabel: (l: string) => void; container: Phaser.GameObjects.Container }[]
@@ -159,9 +162,7 @@ export class ResultScene extends Phaser.Scene {
       const id = b.container.getData('modId') as string;
       const mod = session.init.modifiers.find((m) => m.id === id);
       if (mod) {
-        b.setLabel(
-          `${mod.emoji} ${mod.name}  (${res.votes.counts[id] ?? 0})${res.votes.yourVote === id ? ' ✓' : ''}`
-        );
+        b.setLabel(this.voteLabel(mod, res.votes.counts[id] ?? 0, res.votes.yourVote === id));
       }
     }
   }

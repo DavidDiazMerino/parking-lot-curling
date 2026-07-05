@@ -1,0 +1,11 @@
+Use the imagegen skill to generate ONE image with gpt-image, then copy the resulting PNG file to C:\proyectos\personal\mundialCarritos\tmp_imagegen\candidates\cart_candidate_01.png (create the folder if needed). Reply with the final file path only.
+
+Image prompt:
+
+A single supermarket shopping cart seen from DIRECTLY OVERHEAD (perfect top-down bird's-eye view, orthographic, no perspective tilt). The cart points upward: red plastic handle bar at the BOTTOM edge, metallic basket occupying the middle, front of the basket at the TOP. Visible details: shiny silver-gray metal basket with a rounded-rectangle rim and a visible wire grid pattern inside, a small red child-seat flap near the handle, four small dark rubber caster wheels peeking out at the corners, one front wheel slightly crooked for comedy.
+
+STYLE: cozy cartoon flat-shading with soft subtle gradients, chunky rounded proportions, clean thick-ish outlines, vector-like crisp edges, high readability when scaled small. Inspired by the prop design of Overcooked and Untitled Goose Game. Lighting: soft warm orange rim-light from the top-left (night parking lot sodium lamp) with cool slate shadows. NO text, NO photorealism, NO pixel art, NO background props.
+
+BACKGROUND: solid flat pure green #00ff00 covering the entire background, edge to edge, for chroma keying. The cart must NOT contain any green tones.
+
+Composition: cart centered, filling about 70% of the frame height, portrait orientation works but square 1024x1024 is fine.

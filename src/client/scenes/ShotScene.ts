@@ -26,8 +26,10 @@ export class ShotScene extends Phaser.Scene {
   private power = 0;
   private locked = false;
 
+  private elapsedSim = 0;
   private playing = false;
-  private playbackStart = 0;
+  private playScale = 1;
+  private slowMoFired = false;
   private trajectory: TrajectoryPoint[] = [];
   private trajIdx = 0;
   private eventQueue: ShotEvent[] = [];
@@ -35,6 +37,8 @@ export class ShotScene extends Phaser.Scene {
   private lastRattle = 0;
   private lastSkid = 0;
   private skidG!: Phaser.GameObjects.Graphics;
+  private aimAnchorG!: Phaser.GameObjects.Graphics;
+  private cartShadow!: Phaser.GameObjects.Ellipse;
 
   constructor() {
     super('Shot');
@@ -59,8 +63,14 @@ export class ShotScene extends Phaser.Scene {
 
     const launch = this.cmToPx(LANE_WIDTH / 2, LANE_LENGTH - 120);
     this.skidG = this.add.graphics().setDepth(5);
-    this.cart = this.add.image(launch.x, launch.y, 'cart').setDepth(10);
+    this.cartShadow = this.add
+      .ellipse(launch.x + 4, launch.y + 10, 58, 78, 0x000000, 0.3)
+      .setDepth(8);
+    const cartKey = this.textures.exists('cart_img') ? 'cart_img' : 'cart';
+    this.cart = this.add.image(launch.x, launch.y, cartKey).setDepth(10);
+    if (cartKey === 'cart_img') this.cart.setDisplaySize(78, 92);
     this.aimArrow = this.add.graphics().setDepth(9);
+    this.aimAnchorG = this.add.graphics().setScrollFactor(0).setDepth(29);
 
     this.buildHud();
 
@@ -89,6 +99,7 @@ export class ShotScene extends Phaser.Scene {
       if (!this.aiming || this.locked) return;
       this.aiming = false;
       this.updateAim(p);
+      this.aimAnchorG.clear();
       if (this.power >= 5) {
         void this.fire();
       } else {
@@ -102,13 +113,29 @@ export class ShotScene extends Phaser.Scene {
     // Pull-back slingshot: drag anywhere, vector from current pointer back to start.
     const pull = new Phaser.Math.Vector2(this.aimStart.x - p.x, this.aimStart.y - p.y);
     const len = pull.length();
-    this.power = Phaser.Math.Clamp((len - 12) / 2.6, 0, 100);
+    this.power = Phaser.Math.Clamp((len - 10) / 2.2, 0, 100);
     if (len > 4) {
       const deg = Phaser.Math.RadToDeg(Math.atan2(pull.x, -pull.y));
       this.angleDeg = Phaser.Math.Clamp(deg, -45, 45);
     }
     this.setReadout(this.angleDeg, this.power);
+    this.drawAimAnchor(p);
     this.drawAimArrow();
+  }
+
+  /** Screen-space slingshot band: ring where the finger landed, line to it. */
+  private drawAimAnchor(p: Phaser.Input.Pointer) {
+    const g = this.aimAnchorG;
+    g.clear();
+    if (!this.aiming) return;
+    g.lineStyle(2, 0xffffff, 0.35);
+    g.strokeCircle(this.aimStart.x, this.aimStart.y, 22);
+    g.fillStyle(0xffffff, 0.18);
+    g.fillCircle(this.aimStart.x, this.aimStart.y, 22);
+    g.lineStyle(3, 0xffffff, 0.3);
+    g.lineBetween(this.aimStart.x, this.aimStart.y, p.x, p.y);
+    g.fillStyle(0xffa62b, 0.9);
+    g.fillCircle(p.x, p.y, 7);
   }
 
   private drawAimArrow() {
@@ -179,16 +206,19 @@ export class ShotScene extends Phaser.Scene {
     this.trajectory = shot.result.trajectory;
     this.eventQueue = [...shot.result.events].sort((a, b) => a.t - b.t);
     this.trajIdx = 0;
-    this.playbackStart = this.time.now;
+    this.elapsedSim = 0;
+    this.playScale = 1;
+    this.slowMoFired = false;
     this.playing = true;
     this.hudReadout.setText(`angle ${shot.angleDeg > 0 ? '+' : ''}${Math.round(shot.angleDeg)}°  power ${Math.round(shot.power)}%`);
     this.powerFill.width = (Math.round(shot.power) / 100) * 156;
     this.cameras.main.startFollow(this.cart, true, 0.12, 0.12);
   }
 
-  override update() {
+  override update(_time: number, delta: number) {
     if (!this.playing || this.trajectory.length < 2) return;
-    const elapsed = ((this.time.now - this.playbackStart) / 1000) * PLAYBACK_SPEED;
+    this.elapsedSim += (delta / 1000) * PLAYBACK_SPEED * this.playScale;
+    const elapsed = this.elapsedSim;
 
     while (
       this.trajIdx < this.trajectory.length - 2 &&
@@ -213,7 +243,31 @@ export class ShotScene extends Phaser.Scene {
     );
     this.cart.setRotation(heading);
 
+    this.cartShadow.setPosition(pos.x + 4, pos.y + 10);
+    this.cartShadow.setRotation(heading);
+
     const speed = Phaser.Math.Linear(a.speed, b.speed, f);
+
+    // Drama: when the cart limps toward the house, the world slows down.
+    if (!this.slowMoFired && speed > 0 && speed < 650) {
+      const { init } = getSession();
+      const cmX = Phaser.Math.Linear(a.x, b.x, f);
+      const cmY = Phaser.Math.Linear(a.y, b.y, f);
+      const distToTarget = Math.hypot(cmX - init.track.target.x, cmY - init.track.target.y);
+      if (distToTarget < 420) {
+        this.slowMoFired = true;
+        this.playScale = 0.45;
+        this.cameras.main.zoomTo(1.25, 600, 'Sine.easeInOut');
+        sfx(this, 'crowd_soft', { volume: 0.25 });
+        this.showEvent({
+          t: elapsed,
+          kind: 'chaos',
+          text: 'The crowd holds its breath…',
+          at: { x: cmX, y: cmY - 60 },
+        });
+      }
+    }
+
     // Wheel rattle — a shopping cart is never silent.
     if (speed > 250 && this.time.now - this.lastRattle > 300) {
       this.lastRattle = this.time.now;
@@ -348,17 +402,24 @@ export class ShotScene extends Phaser.Scene {
       .setDepth(20);
 
     const zoom = Phaser.Math.Clamp(VIEW_H / (dist + 420), 1, 2);
-    cam.pan(mid.x, mid.y, 700, 'Cubic.easeInOut');
+    // The result sheet covers the bottom ~500px — aim the camera at the strip
+    // that stays visible above it so the cart and house get breathing room.
+    const focusY = mid.y - 245 / zoom;
+    cam.pan(mid.x, focusY, 700, 'Cubic.easeInOut');
     cam.zoomTo(zoom, 700, 'Cubic.easeInOut');
     this.hud.setVisible(false);
 
+    // The crowd always reacts. How kindly depends on the shot.
     if (shot.result.inHouse) {
-      sfx(this, 'cheer', { volume: shot.result.bullseye ? 0.9 : 0.6 });
+      sfx(this, 'cheer', { volume: shot.result.bullseye ? 0.95 : 0.7 });
       if (shot.result.bullseye) sfx(this, 'bell', { volume: 0.8 });
       this.time.delayedCall(300, () => {
         this.burst(target.x, target.y, 'confetti', 16, [0xffa62b, 0x7bd88f, 0xd7402b, 0x2c5f8a, 0xece7da]);
       });
+    } else if (shot.result.distanceToTarget < 280) {
+      sfx(this, 'crowd_soft', { volume: 0.55 });
     } else {
+      sfx(this, 'crowd_soft', { volume: 0.3, detune: -350, rate: 0.85 });
       sfx(this, 'hit_wood', { volume: 0.3, detune: -700, rate: 0.8 });
     }
 
@@ -384,6 +445,22 @@ export class ShotScene extends Phaser.Scene {
       const x = (i * 197 + 43) % VIEW_W;
       const y = (i * 331 + 91) % WORLD_H;
       g.fillCircle(x, y, 1.6);
+    }
+
+    // Sodium lamp pools — night game at the superstore.
+    for (let i = 0; i < 5; i++) {
+      const ly = 220 + i * 330;
+      const lx = i % 2 === 0 ? 90 : VIEW_W - 90;
+      for (const [r, alpha] of [
+        [170, 0.045],
+        [110, 0.05],
+        [60, 0.06],
+      ] as const) {
+        g.fillStyle(0xffb84d, alpha);
+        g.fillCircle(lx, ly, r);
+      }
+      g.fillStyle(0xffe0a3, 0.5);
+      g.fillCircle(lx, ly, 5);
     }
 
     // Parking stall lines on both sides
@@ -415,6 +492,13 @@ export class ShotScene extends Phaser.Scene {
     // The house (target rings)
     const t = this.cmToPx(target.x, target.y);
     const r = target.radius * S;
+    // Stadium-light glow + drop shadow so the house pops from the asphalt.
+    g.fillStyle(0xffe9c2, 0.07);
+    g.fillCircle(t.x, t.y, r * 1.7);
+    g.fillStyle(0xffe9c2, 0.09);
+    g.fillCircle(t.x, t.y, r * 1.35);
+    g.fillStyle(0x000000, 0.35);
+    g.fillCircle(t.x + 5, t.y + 7, r * 1.02);
     g.fillStyle(COLORS.ringBlue, 0.9);
     g.fillCircle(t.x, t.y, r);
     g.fillStyle(COLORS.ringWhite, 0.95);
@@ -427,9 +511,36 @@ export class ShotScene extends Phaser.Scene {
     g.strokeCircle(t.x, t.y, r);
 
     // Obstacles
+    const PROP_TEX: Record<string, string> = {
+      cone: 'prop_cone',
+      magnet: 'prop_promo',
+      bump: 'prop_pothole',
+      puddle: 'prop_puddle',
+      ice: 'prop_ice',
+    };
     for (const ob of obstacles) {
       const p = this.cmToPx(ob.x, ob.y);
       const rr = ob.radius * S;
+      const tex = PROP_TEX[ob.kind];
+      if (tex && this.textures.exists(tex)) {
+        const img = this.add.image(p.x, p.y, tex).setDepth(ob.kind === 'cone' ? 3 : 1);
+        if (ob.kind === 'cone') img.setDisplaySize(rr * 2.3, rr * 2.3);
+        else if (ob.kind === 'magnet') {
+          img.setDisplaySize(88, 110);
+          g.lineStyle(2, 0xffe9b0, 0.45);
+          g.strokeCircle(p.x, p.y, rr);
+        } else if (ob.kind === 'puddle') img.setDisplaySize(rr * 2, rr * 1.6);
+        else img.setDisplaySize(rr * 1.9, rr * 1.9);
+        this.add
+          .text(p.x, p.y + Math.max(rr, 55) + 12, ob.label, {
+            fontFamily: FONT,
+            fontSize: '11px',
+            color: COLORS.textDim,
+          })
+          .setOrigin(0.5)
+          .setDepth(2);
+        continue;
+      }
       if (ob.kind === 'puddle') {
         g.fillStyle(0x24405e, 0.6);
         g.fillEllipse(p.x, p.y, rr * 2, rr * 1.4);
@@ -521,7 +632,12 @@ export class ShotScene extends Phaser.Scene {
       .rectangle(VIEW_W / 2 + 110 - 78, 106, 0, 10, 0xffa62b, 1)
       .setOrigin(0, 0.5);
     this.hudHint = this.add
-      .text(VIEW_W / 2, VIEW_H - 28, 'Hold & drag back to aim. Release to launch. 🛒', bodyStyle(15))
+      .text(
+        VIEW_W / 2,
+        VIEW_H - 28,
+        '👆 Touch ANYWHERE, drag back like a slingshot, release!',
+        bodyStyle(15)
+      )
       .setOrigin(0.5);
 
     this.hud = this.add.container(0, 0, [top, l1, l2, barBg, this.powerFill, this.hudReadout, this.hudHint]);

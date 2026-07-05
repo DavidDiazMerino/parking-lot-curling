@@ -1,0 +1,15 @@
+Use the imagegen skill to generate ONE image with gpt-image. Attach the reference image provided with -i as the STYLE ANCHOR: match its rendering style, outline weight, shading and lighting exactly. Then copy the resulting PNG to C:\proyectos\personal\mundialCarritos\tmp_imagegen\candidates\props_candidate_01.png. Reply with the final file path only.
+
+Image prompt:
+
+A sprite sheet of 5 supermarket / parking-lot props, each seen from DIRECTLY OVERHEAD (perfect top-down bird's-eye view, orthographic), arranged in a single row with generous spacing, on a solid flat pure green #00ff00 background edge to edge:
+
+1. An orange traffic cone with a white reflective band (seen from above: concentric square base + circle).
+2. A wooden promo display stand with a yellow sign board reading "3x2" in bold red numbers (top-down: rectangular stand).
+3. A cracked asphalt pothole with darker depth and a few pebbles.
+4. A puddle of soapy mop water, blue-gray with subtle white foam swirls, irregular blobby outline.
+5. A patch of black ice: translucent pale blue irregular sheet with faint white sparkle cracks.
+
+STYLE: cozy cartoon flat-shading with soft subtle gradients, chunky rounded proportions, clean thick-ish outlines, vector-like crisp edges, readable when small. Inspired by Overcooked / Untitled Goose Game props. Warm orange rim-light from top-left, cool slate shadows. NO photorealism, NO pixel art. The ONLY text allowed is "3x2" on the sign.
+
+The props must NOT contain green tones. Wide landscape 1536x1024 if possible, otherwise 1024x1024.

@@ -11,7 +11,13 @@ export class Preloader extends Phaser.Scene {
 
   preload() {
     loadSounds(this);
-    // A missing sound must not block the game.
+    // AI-drawn art, with procedural fallbacks if any file is missing.
+    this.load.image('cart_img', 'assets/img/cart.png');
+    this.load.image('stadium', 'assets/img/stadium.png');
+    for (const prop of ['cone', 'promo', 'pothole', 'puddle', 'ice']) {
+      this.load.image(`prop_${prop}`, `assets/img/${prop}.png`);
+    }
+    // A missing asset must not block the game.
     this.load.on('loaderror', (file: { key: string }) => {
       console.warn(`asset failed to load: ${file.key}`);
     });

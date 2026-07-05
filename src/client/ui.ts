@@ -59,7 +59,7 @@ export const makeButton = (
   height: number,
   label: string,
   onClick: () => void,
-  opts: { fill?: number; textSize?: number } = {}
+  opts: { fill?: number; textSize?: number; textColor?: string } = {}
 ): Button => {
   const fill = opts.fill ?? COLORS.sodium;
   const bg = scene.add.rectangle(0, 0, width, height, fill, 1).setStrokeStyle(3, 0x000000, 0.35);
@@ -68,7 +68,7 @@ export const makeButton = (
       fontFamily: FONT,
       fontSize: `${opts.textSize ?? 20}px`,
       fontStyle: 'bold',
-      color: '#191308',
+      color: opts.textColor ?? '#191308',
       align: 'center',
       wordWrap: { width: width - 20 },
     })

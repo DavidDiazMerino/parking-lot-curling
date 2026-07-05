@@ -13,7 +13,14 @@ export class MatchScene extends Phaser.Scene {
     const { init } = getSession();
     const cam = this.cameras.main;
     cam.setBackgroundColor(COLORS.asphalt);
-    this.drawBackdrop();
+    if (this.textures.exists('stadium')) {
+      const bg = this.add.image(VIEW_W / 2, VIEW_H / 2, 'stadium');
+      const scale = Math.max(VIEW_W / bg.width, VIEW_H / bg.height);
+      bg.setScale(scale);
+      this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x14161c, 0.42);
+    } else {
+      this.drawBackdrop();
+    }
 
     const teamA = getTeam(init.bracket.today.teamAId);
     const teamB = getTeam(init.bracket.today.teamBId);

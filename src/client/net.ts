@@ -20,6 +20,7 @@ import {
   getAbsoluteDay,
   getBracket,
   getCart,
+  getMatchResult,
   getTeam,
   getTrack,
   getTrackForDay,
@@ -61,11 +62,15 @@ const fixtureTotals = (absDay: number, teamId: string, salt: string): TeamTotals
 };
 
 const localInit = (): InitResponse => {
-  const absDay = getAbsoluteDay(Date.now());
+  // Local-only debug/recording aids: ?day=<n> and ?track=<id>.
+  const params = new URLSearchParams(window.location.search);
+  const dayParam = params.get('day');
+  const absDay = dayParam !== null ? Math.max(0, Number(dayParam) || 0) : getAbsoluteDay(Date.now());
   const bracket = getBracket(absDay);
-  // Local-only debug/recording aid: ?track=<id> previews any track.
-  const trackParam = new URLSearchParams(window.location.search).get('track');
+  const trackParam = params.get('track');
   const baseTrack = trackParam ? getTrack(trackParam) : getTrackForDay(absDay);
+  const reigningChampionId =
+    bracket.dayIndex === 0 && bracket.season > 0 ? getMatchResult(absDay - 1).winnerId : undefined;
   const stored = loadLocalShot(absDay);
   return {
     type: 'init',
@@ -85,6 +90,7 @@ const localInit = (): InitResponse => {
     modifiers: MODIFIERS,
     votes: { counts: Object.fromEntries(MODIFIERS.map((m) => [m.id, 0])) },
     streak: readLocalStreak(absDay),
+    ...(reigningChampionId ? { reigningChampionId } : {}),
   };
 };
 

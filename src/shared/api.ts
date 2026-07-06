@@ -45,6 +45,8 @@ export type InitResponse = {
   votes: VoteState;
   /** Consecutive days played (0 if none or broken). */
   streak: number;
+  /** Winner of last season's final (only set on day 1 of seasons after the first). */
+  reigningChampionId?: string;
 };
 
 export type ShotRequest = {

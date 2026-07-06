@@ -124,6 +124,30 @@ export const getBracket = (
   };
 };
 
+/**
+ * Resolve one specific day's match (e.g. yesterday's final to crown a
+ * champion), using real community scores when available.
+ */
+export const getMatchResult = (
+  absoluteDay: number,
+  real?: { a: TeamDayScore; b: TeamDayScore }
+): MatchResult => {
+  const season = Math.floor(absoluteDay / SEASON_LENGTH);
+  const dayIndex = absoluteDay % SEASON_LENGTH;
+  const match = getBracket(absoluteDay).today;
+  const scoreA =
+    real && real.a.shots > 0 ? real.a : simulatedDayScore(season, dayIndex, match.teamAId);
+  const scoreB =
+    real && real.b.shots > 0 ? real.b : simulatedDayScore(season, dayIndex, match.teamBId);
+  return {
+    match,
+    scoreA,
+    scoreB,
+    winnerId: winnerOf(scoreA, scoreB),
+    simulated: !real || real.a.shots === 0 || real.b.shots === 0,
+  };
+};
+
 export const describeMatch = (m: ScheduledMatch): string => {
   const a = getTeam(m.teamAId);
   const b = getTeam(m.teamBId);

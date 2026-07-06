@@ -27,21 +27,25 @@ export class MatchScene extends Phaser.Scene {
     const played = Boolean(init.yourShot);
 
     this.add.text(VIEW_W / 2, 48, '🛒 PARKING LOT CURLING', titleStyle(26)).setOrigin(0.5);
+    const champion = init.reigningChampionId ? getTeam(init.reigningChampionId) : undefined;
     this.add
       .text(
         VIEW_W / 2,
         84,
-        `The world's dumbest precision sport${isLocalMode() ? ' • exhibition mode' : ''}` +
+        (champion
+          ? `👑 Reigning champions: ${champion.flag} ${champion.name}`
+          : `The world's dumbest precision sport${isLocalMode() ? ' • exhibition mode' : ''}`) +
           (init.streak > 1 ? `  •  🔥 ${init.streak}-day streak` : ''),
-        bodyStyle(14, COLORS.textDim)
+        bodyStyle(14, champion ? COLORS.accent : COLORS.textDim)
       )
       .setOrigin(0.5);
 
+    const isFinal = init.bracket.today.phase === 'final';
     this.add
       .text(
         VIEW_W / 2,
         126,
-        `SEASON ${init.bracket.season + 1} • ${init.bracket.today.label.toUpperCase()}`,
+        `${isFinal ? '👑 ' : ''}SEASON ${init.bracket.season + 1} • ${init.bracket.today.label.toUpperCase()}${isFinal ? ' 👑' : ''}`,
         { ...titleStyle(17), color: COLORS.accent }
       )
       .setOrigin(0.5);

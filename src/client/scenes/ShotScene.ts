@@ -90,18 +90,102 @@ export class ShotScene extends Phaser.Scene {
     } else {
       if (getSession().practice) {
         this.hudHint.setText('🏋️ PRACTICE — drag back anywhere, throws don’t count');
+        this.enableAiming();
+        this.maybeShowTutorial();
+      } else {
+        this.enableAiming();
+        if (!this.maybeShowTutorial()) this.showScoutingReport(track);
       }
-      this.enableAiming();
-      this.maybeShowTutorial();
     }
   }
 
-  /** First-timer overlay: three steps, one tap to dismiss. */
-  private maybeShowTutorial() {
+  /** Pre-shot intel card: know your cart, fear your track. Official shots only. */
+  private showScoutingReport(track: Track) {
+    const { init, chosenTeamId } = getSession();
+    const team = getTeam(chosenTeamId ?? init.bracket.today.teamAId);
+    const cart = getCart(team.cartId);
+
+    const bar = (v: number) => '▮'.repeat(Math.max(1, Math.round(v * 5))) + '▯'.repeat(5 - Math.max(1, Math.round(v * 5)));
+    const weightN = (cart.weight - 14) / (48 - 14);
+    const driftN = (cart.drift - 0.02) / (0.55 - 0.02);
+    const chaosN = cart.chaos;
+    const grip = track.friction * cart.friction;
+    const surface =
+      grip < 0.75 ? 'slick as regret' : grip < 1 ? 'slippery' : grip < 1.15 ? 'honest asphalt' : 'grippy and rude';
+    const windAbs = Math.abs(track.wind);
+    const windTxt =
+      windAbs < 10
+        ? 'calm'
+        : `${windAbs < 35 ? 'breeze' : 'STRONG'} pushing ${track.wind > 0 ? 'RIGHT →' : '← LEFT'}`;
+
+    this.locked = true;
+    const scrim = this.add
+      .rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x000000, 0.66)
+      .setScrollFactor(0)
+      .setDepth(40);
+    const panel = this.add
+      .rectangle(VIEW_W / 2, VIEW_H / 2 - 10, VIEW_W - 60, 360, COLORS.panel, 0.97)
+      .setStrokeStyle(2, COLORS.panelLine)
+      .setScrollFactor(0)
+      .setDepth(41);
+    const title = this.add
+      .text(VIEW_W / 2, VIEW_H / 2 - 155, '📋 SCOUTING REPORT', titleStyle(20))
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const cartLine = this.add
+      .text(VIEW_W / 2, VIEW_H / 2 - 118, `${cart.emoji} ${cart.name}`, {
+        ...titleStyle(15),
+        color: COLORS.accent,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const stats = this.add
+      .text(
+        VIEW_W / 2,
+        VIEW_H / 2 - 38,
+        `Weight       ${bar(weightN)}  ${weightN > 0.6 ? 'tank' : weightN > 0.3 ? 'normal' : 'featherweight'}\n` +
+          `Cursed wheel ${bar(driftN)}  ${driftN > 0.6 ? 'possessed' : driftN > 0.3 ? 'opinionated' : 'loyal'}\n` +
+          `Chaos        ${bar(chaosN)}  ${chaosN > 0.5 ? 'anything can happen' : chaosN > 0.25 ? 'mildly unhinged' : 'professional'}`,
+        { fontFamily: 'Consolas, Courier New, monospace', fontSize: '14px', color: COLORS.textMain, align: 'left' }
+      )
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const conditions = this.add
+      .text(
+        VIEW_W / 2,
+        VIEW_H / 2 + 42,
+        `🌬️ Wind: ${windTxt}\n🛣️ Surface: ${surface}\n🎲 Wheel's mood today: classified`,
+        bodyStyle(14)
+      )
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(42);
+    const btn = makeButton(
+      this,
+      VIEW_W / 2,
+      VIEW_H / 2 + 128,
+      200,
+      48,
+      "Let's roll 🛒",
+      () => {
+        for (const o of [scrim, panel, title, cartLine, stats, conditions]) o.destroy();
+        btn.container.destroy();
+        this.locked = false;
+      },
+      { fixed: true }
+    );
+    btn.container.setScrollFactor(0).setDepth(42);
+  }
+
+  /** First-timer overlay: three steps, one tap to dismiss. Returns true if shown. */
+  private maybeShowTutorial(): boolean {
     try {
-      if (localStorage.getItem('plc-tut')) return;
+      if (localStorage.getItem('plc-tut')) return false;
     } catch {
-      return;
+      return false;
     }
     this.locked = true;
     const scrim = this.add
@@ -158,6 +242,7 @@ export class ShotScene extends Phaser.Scene {
       { fixed: true }
     );
     btn.container.setScrollFactor(0).setDepth(42);
+    return true;
   }
 
   // ── Aiming ─────────────────────────────────────────────────────

@@ -30,6 +30,23 @@ export type Obstacle = {
   label: string;
 };
 
+export type TrackDecor = 'frost' | 'sheen' | 'leaves' | 'grime' | 'mallshine' | 'checkout' | 'hail';
+
+export type TrackTheme = {
+  /** Base floor color. */
+  floor: number;
+  /** Speckle/tile accent color. */
+  floorLight: number;
+  /** Lane line color. */
+  line: number;
+  /** Alternating edge stripe colors (curbs, shelves, hazard tape…). */
+  edgeA: number;
+  edgeB: number;
+  /** Indoor tracks get tile grids and shelf edges instead of parking stalls. */
+  indoor: boolean;
+  decor: TrackDecor;
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -42,6 +59,7 @@ export type Track = {
   length: number;
   target: { x: number; y: number; radius: number };
   obstacles: Obstacle[];
+  theme: TrackTheme;
 };
 
 export type Modifier = {

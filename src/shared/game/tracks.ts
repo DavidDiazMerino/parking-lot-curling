@@ -19,6 +19,15 @@ export const TRACKS: Track[] = [
       { kind: 'ice', x: 300, y: 1100, radius: 160, power: 0.5, label: 'Black ice patch' },
       { kind: 'cone', x: 150, y: 700, radius: 35, power: 1, label: 'Traffic cone' },
     ],
+    theme: {
+      floor: 0x222b38,
+      floorLight: 0x31404f,
+      line: 0xd8d3c2,
+      edgeA: 0xb8452c,
+      edgeB: 0xe8e2d0,
+      indoor: false,
+      decor: 'frost',
+    },
   },
   {
     id: 'mopped-aisle',
@@ -33,6 +42,15 @@ export const TRACKS: Track[] = [
       { kind: 'puddle', x: 380, y: 1250, radius: 130, power: 0.7, label: 'Suspicious mop water' },
       { kind: 'magnet', x: 140, y: 850, radius: 150, power: 60, label: '3-for-2 offer shelf' },
     ],
+    theme: {
+      floor: 0x31343b,
+      floorLight: 0x3c4048,
+      line: 0x51565f,
+      edgeA: 0x5a4632,
+      edgeB: 0x6b5540,
+      indoor: true,
+      decor: 'sheen',
+    },
   },
   {
     id: 'windy-lot',
@@ -47,6 +65,15 @@ export const TRACKS: Track[] = [
       { kind: 'cone', x: 430, y: 900, radius: 35, power: 1, label: 'Traffic cone' },
       { kind: 'bump', x: 260, y: 1400, radius: 90, power: 25, label: 'Speed bump' },
     ],
+    theme: {
+      floor: 0x23262e,
+      floorLight: 0x2b2f39,
+      line: 0xd8d3c2,
+      edgeA: 0xb8452c,
+      edgeB: 0xe8e2d0,
+      indoor: false,
+      decor: 'leaves',
+    },
   },
   {
     id: 'loading-dock',
@@ -62,6 +89,15 @@ export const TRACKS: Track[] = [
       { kind: 'bump', x: 180, y: 800, radius: 80, power: 30, label: 'Pallet debris' },
       { kind: 'puddle', x: 300, y: 550, radius: 90, power: 0.6, label: 'Oil sheen' },
     ],
+    theme: {
+      floor: 0x1d1f24,
+      floorLight: 0x272a30,
+      line: 0x9a948a,
+      edgeA: 0xd9a521,
+      edgeB: 0x22201a,
+      indoor: false,
+      decor: 'grime',
+    },
   },
   {
     id: 'mall-slope',
@@ -76,6 +112,15 @@ export const TRACKS: Track[] = [
       { kind: 'magnet', x: 460, y: 1050, radius: 140, power: 55, label: 'Free sample stand' },
       { kind: 'cone', x: 250, y: 620, radius: 35, power: 1, label: 'Wet floor sign' },
     ],
+    theme: {
+      floor: 0x2d2b35,
+      floorLight: 0x3a3745,
+      line: 0xcfc8e0,
+      edgeA: 0x8a8578,
+      edgeB: 0xa39d8e,
+      indoor: true,
+      decor: 'mallshine',
+    },
   },
   {
     id: 'checkout-line',
@@ -91,6 +136,15 @@ export const TRACKS: Track[] = [
       { kind: 'cone', x: 360, y: 950, radius: 35, power: 1, label: 'Basket stack' },
       { kind: 'ice', x: 300, y: 600, radius: 100, power: 0.45, label: 'Frozen-goods leak' },
     ],
+    theme: {
+      floor: 0x2c3036,
+      floorLight: 0x373b42,
+      line: 0x4d525b,
+      edgeA: 0x3f5668,
+      edgeB: 0x2e4152,
+      indoor: true,
+      decor: 'checkout',
+    },
   },
   {
     id: 'hail-lot',
@@ -105,6 +159,15 @@ export const TRACKS: Track[] = [
       { kind: 'ice', x: 200, y: 1000, radius: 130, power: 0.5, label: 'Hail drift' },
       { kind: 'bump', x: 400, y: 1350, radius: 85, power: 28, label: 'Dented drain cover' },
     ],
+    theme: {
+      floor: 0x262931,
+      floorLight: 0x333844,
+      line: 0xd8d3c2,
+      edgeA: 0xb8452c,
+      edgeB: 0xe8e2d0,
+      indoor: false,
+      decor: 'hail',
+    },
   },
 ];
 

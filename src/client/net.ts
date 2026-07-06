@@ -21,6 +21,7 @@ import {
   getBracket,
   getCart,
   getTeam,
+  getTrack,
   getTrackForDay,
   narrateShot,
   simulateShot,
@@ -62,7 +63,9 @@ const fixtureTotals = (absDay: number, teamId: string, salt: string): TeamTotals
 const localInit = (): InitResponse => {
   const absDay = getAbsoluteDay(Date.now());
   const bracket = getBracket(absDay);
-  const baseTrack = getTrackForDay(absDay);
+  // Local-only debug/recording aid: ?track=<id> previews any track.
+  const trackParam = new URLSearchParams(window.location.search).get('track');
+  const baseTrack = trackParam ? getTrack(trackParam) : getTrackForDay(absDay);
   const stored = loadLocalShot(absDay);
   return {
     type: 'init',
@@ -148,7 +151,7 @@ const localShot = (req: ShotRequest, init: InitResponse): ShotResponse => {
       seedKey,
       ...(init.activeModifier ? { modifierId: init.activeModifier.id } : {}),
     },
-    getTrackForDay(absDay),
+    getTrack(init.trackId),
     getCart(team.cartId)
   );
   const record: PlayerShotRecord = {

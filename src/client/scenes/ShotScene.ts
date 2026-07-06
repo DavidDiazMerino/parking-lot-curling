@@ -4,12 +4,13 @@ import {
   LANE_LENGTH,
   LANE_WIDTH,
   applyModifier,
+  createRng,
   getCart,
   getTeam,
   getTrack,
   simulateShot,
 } from '../../shared/game';
-import type { Obstacle, ShotEvent, TrajectoryPoint } from '../../shared/game';
+import type { Rng, ShotEvent, Track, TrackTheme, TrajectoryPoint } from '../../shared/game';
 import { eventSfx, sfx } from '../audio';
 import { sendShot } from '../net';
 import { getSession } from '../state';
@@ -67,7 +68,7 @@ export class ShotScene extends Phaser.Scene {
     cam.scrollY = WORLD_H - VIEW_H;
 
     const track = applyModifier(getTrack(init.trackId), init.activeModifier);
-    this.drawLane(track.obstacles, track.target);
+    this.drawLane(track);
 
     const launch = this.cmToPx(LANE_WIDTH / 2, LANE_LENGTH - 120);
     this.skidG = this.add.graphics().setDepth(5);
@@ -544,59 +545,75 @@ export class ShotScene extends Phaser.Scene {
     return new Phaser.Math.Vector2(x * S, y * S);
   }
 
-  private drawLane(obstacles: Obstacle[], target: { x: number; y: number; radius: number }) {
+  private drawLane(track: Track) {
+    const { obstacles, target, theme } = track;
     const g = this.add.graphics().setDepth(0);
+    const rng = createRng(`decor-${track.id}`);
 
-    // Asphalt with speckle
-    g.fillStyle(COLORS.asphalt, 1);
+    // Floor with speckle
+    g.fillStyle(theme.floor, 1);
     g.fillRect(0, 0, VIEW_W, WORLD_H);
-    g.fillStyle(COLORS.asphaltLight, 1);
+    g.fillStyle(theme.floorLight, 1);
     for (let i = 0; i < 260; i++) {
       const x = (i * 197 + 43) % VIEW_W;
       const y = (i * 331 + 91) % WORLD_H;
       g.fillCircle(x, y, 1.6);
     }
 
-    // Sodium lamp pools — night game at the superstore.
-    for (let i = 0; i < 5; i++) {
-      const ly = 220 + i * 330;
-      const lx = i % 2 === 0 ? 90 : VIEW_W - 90;
-      for (const [r, alpha] of [
-        [170, 0.045],
-        [110, 0.05],
-        [60, 0.06],
-      ] as const) {
-        g.fillStyle(0xffb84d, alpha);
-        g.fillCircle(lx, ly, r);
+    if (theme.indoor) {
+      // Supermarket tile grid
+      g.lineStyle(2, theme.line, 0.35);
+      for (let y = 0; y < WORLD_H; y += 100) g.lineBetween(13, y, VIEW_W - 13, y);
+      for (let x = 63; x < VIEW_W - 13; x += 100) g.lineBetween(x, 0, x, WORLD_H);
+      // Ceiling strip-light reflections
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle(0xf2f7ff, 0.05);
+        g.fillRect(VIEW_W / 2 - 60, 140 + i * 320, 120, 200);
       }
-      g.fillStyle(0xffe0a3, 0.5);
-      g.fillCircle(lx, ly, 5);
-    }
-
-    // Parking stall lines on both sides
-    g.lineStyle(4, COLORS.line, 0.22);
-    for (let y = 80; y < WORLD_H - 200; y += 110) {
-      g.lineBetween(16, y, 90, y);
-      g.lineBetween(VIEW_W - 90, y, VIEW_W - 16, y);
+    } else {
+      // Sodium lamp pools — night game at the superstore.
+      for (let i = 0; i < 5; i++) {
+        const ly = 220 + i * 330;
+        const lx = i % 2 === 0 ? 90 : VIEW_W - 90;
+        for (const [r, alpha] of [
+          [170, 0.045],
+          [110, 0.05],
+          [60, 0.06],
+        ] as const) {
+          g.fillStyle(0xffb84d, alpha);
+          g.fillCircle(lx, ly, r);
+        }
+        g.fillStyle(0xffe0a3, 0.5);
+        g.fillCircle(lx, ly, 5);
+      }
+      // Parking stall lines on both sides
+      g.lineStyle(4, theme.line, 0.22);
+      for (let y = 80; y < WORLD_H - 200; y += 110) {
+        g.lineBetween(16, y, 90, y);
+        g.lineBetween(VIEW_W - 90, y, VIEW_W - 16, y);
+      }
     }
 
     // Faint centre guide
-    g.lineStyle(3, COLORS.line, 0.08);
+    g.lineStyle(3, theme.line, 0.08);
     for (let y = 40; y < WORLD_H; y += 44) {
       g.lineBetween(VIEW_W / 2, y, VIEW_W / 2, y + 20);
     }
 
-    // Curbs
-    for (let y = 0; y < WORLD_H; y += 44) {
-      const red = Math.floor(y / 44) % 2 === 0;
-      g.fillStyle(red ? COLORS.curb : COLORS.curbAlt, 1);
-      g.fillRect(0, y, 13, 44);
-      g.fillRect(VIEW_W - 13, y, 13, 44);
+    // Edges: striped curbs outdoors, shelf/counter bands indoors
+    const stripe = theme.indoor ? 90 : 44;
+    for (let y = 0; y < WORLD_H; y += stripe) {
+      const a = Math.floor(y / stripe) % 2 === 0;
+      g.fillStyle(a ? theme.edgeA : theme.edgeB, 1);
+      g.fillRect(0, y, 13, stripe);
+      g.fillRect(VIEW_W - 13, y, 13, stripe);
     }
+
+    this.drawDecor(g, theme, rng);
 
     // Start line
     const startY = (LANE_LENGTH - 60) * S;
-    g.lineStyle(4, COLORS.line, 0.7);
+    g.lineStyle(4, theme.line, 0.7);
     g.lineBetween(20, startY, VIEW_W - 20, startY);
 
     // The house (target rings)
@@ -698,6 +715,103 @@ export class ShotScene extends Phaser.Scene {
         })
         .setOrigin(0.5)
         .setDepth(2);
+    }
+  }
+
+  /** Per-track flavor scattered on the floor, deterministic per track id. */
+  private drawDecor(g: Phaser.GameObjects.Graphics, theme: TrackTheme, rng: Rng) {
+    switch (theme.decor) {
+      case 'frost': {
+        for (let i = 0; i < 14; i++) {
+          g.fillStyle(0xdfeaf5, rng.range(0.04, 0.09));
+          g.fillCircle(rng.range(40, VIEW_W - 40), rng.range(60, WORLD_H - 120), rng.range(30, 95));
+        }
+        for (let i = 0; i < 50; i++) {
+          g.fillStyle(0xffffff, rng.range(0.15, 0.35));
+          g.fillCircle(rng.range(20, VIEW_W - 20), rng.range(20, WORLD_H - 20), 1.2);
+        }
+        break;
+      }
+      case 'sheen': {
+        for (let i = 0; i < 9; i++) {
+          const y = rng.range(100, WORLD_H - 150);
+          g.lineStyle(rng.range(6, 14), 0xffffff, 0.045);
+          g.lineBetween(rng.range(30, 150), y + 80, rng.range(VIEW_W - 150, VIEW_W - 30), y - 80);
+        }
+        break;
+      }
+      case 'leaves': {
+        g.lineStyle(2, 0xffffff, 0.05);
+        for (let i = 0; i < 12; i++) {
+          const y = rng.range(50, WORLD_H - 50);
+          g.lineBetween(rng.range(20, 200), y, rng.range(240, VIEW_W - 20), y - rng.range(10, 30));
+        }
+        for (let i = 0; i < 22; i++) {
+          g.fillStyle(rng.pick([0xb0682a, 0x8a5a24, 0x996633, 0x7a6a2a]), 0.85);
+          g.fillEllipse(rng.range(25, VIEW_W - 25), rng.range(40, WORLD_H - 60), rng.range(7, 11), rng.range(3, 5));
+        }
+        break;
+      }
+      case 'grime': {
+        for (let i = 0; i < 11; i++) {
+          g.fillStyle(0x101116, rng.range(0.35, 0.55));
+          g.fillEllipse(rng.range(40, VIEW_W - 40), rng.range(80, WORLD_H - 120), rng.range(40, 110), rng.range(25, 60));
+        }
+        g.lineStyle(2, 0x15161a, 0.85);
+        for (let i = 0; i < 8; i++) {
+          const x = rng.range(30, VIEW_W - 90);
+          const y = rng.range(60, WORLD_H - 80);
+          g.lineBetween(x, y, x + rng.range(20, 60), y + rng.range(-25, 25));
+          g.lineBetween(x + rng.range(20, 60), y + rng.range(-25, 25), x + rng.range(50, 90), y + rng.range(-15, 15));
+        }
+        break;
+      }
+      case 'mallshine': {
+        g.lineStyle(40, 0xffffff, 0.035);
+        g.lineBetween(60, WORLD_H, VIEW_W - 60, 0);
+        g.lineStyle(16, 0xffffff, 0.05);
+        g.lineBetween(140, WORLD_H, VIEW_W - 10, 0);
+        // planters along the edges
+        for (let i = 0; i < 6; i++) {
+          const y = 200 + i * 260;
+          const x = i % 2 === 0 ? 38 : VIEW_W - 38;
+          g.fillStyle(0x5a5348, 1);
+          g.fillCircle(x, y, 13);
+          g.fillStyle(0x2e5236, 1);
+          g.fillCircle(x, y, 9);
+          g.fillStyle(0x3c6b46, 1);
+          g.fillCircle(x - 4, y - 4, 4);
+          g.fillCircle(x + 4, y - 2, 4);
+        }
+        break;
+      }
+      case 'checkout': {
+        // abandoned checkout counters along the sides
+        for (let i = 0; i < 6; i++) {
+          const y = 180 + i * 270;
+          const x = i % 2 === 0 ? 52 : VIEW_W - 52;
+          g.fillStyle(0x000000, 0.3);
+          g.fillRect(x - 32, y - 12 + 5, 68, 30);
+          g.fillStyle(0x46586b, 1);
+          g.fillRect(x - 34, y - 15, 68, 30);
+          g.fillStyle(0x2a3542, 1);
+          g.fillRect(x - 28, y - 9, 56, 10); // belt
+          g.fillStyle(0xd9a521, 1);
+          g.fillRect(x - 34, y - 15, 8, 30); // closed-lane sign post
+        }
+        break;
+      }
+      case 'hail': {
+        for (let i = 0; i < 3; i++) {
+          g.fillStyle(0xe8f2fa, 0.1);
+          g.fillEllipse(rng.range(60, VIEW_W - 60), rng.range(150, WORLD_H - 200), rng.range(90, 160), rng.range(50, 90));
+        }
+        for (let i = 0; i < 130; i++) {
+          g.fillStyle(0xffffff, rng.range(0.2, 0.5));
+          g.fillCircle(rng.range(16, VIEW_W - 16), rng.range(16, WORLD_H - 16), rng.range(1, 3));
+        }
+        break;
+      }
     }
   }
 
